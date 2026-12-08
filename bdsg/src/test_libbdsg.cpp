@@ -3042,6 +3042,230 @@ void test_mutable_path_handle_graphs() {
   cerr << "MutablePathDeletableHandleGraph tests successful!" << endl;
 }
 
+void test_apply_orientation_self_loops() {
+
+  // apply_orientation() keeps the node's ID but makes the given strand the
+  // forward one, so every edge on the node, self-loops included, must come
+  // out as the same edge read with the node's strands swapped, and every
+  // path step on the node must flip with it.
+
+  // the three kinds of self-loop, as bits of a mask
+  const int END_TO_START = 1;   // n+ -> n+
+  const int END_TO_END = 2;     // n+ -> n-
+  const int START_TO_START = 4; // n- -> n+
+
+  for (int loops = 0; loops < 8; loops++) {
+    for (bool neighbors : {false, true}) {
+
+      PackedGraph pg;
+      HashGraph hg;
+      MappedPackedGraph mpg;
+
+      vector<MutablePathDeletableHandleGraph *> implementations{&pg, &hg, &mpg};
+      for (MutablePathDeletableHandleGraph *implementation : implementations) {
+
+        MutablePathDeletableHandleGraph &graph = *implementation;
+
+        handle_t n = graph.create_handle("GATTACAG");
+        nid_t n_id = graph.get_id(n);
+        vector<handle_t> handles{n, graph.flip(n)};
+        handle_t a, b;
+        if (neighbors) {
+          a = graph.create_handle("CCA");
+          b = graph.create_handle("TTG");
+          for (handle_t h : {a, b}) {
+            handles.push_back(h);
+            handles.push_back(graph.flip(h));
+          }
+        }
+
+        // the edges we expect, each in its canonical orientation
+        set<edge_t> edges;
+        auto add_edge = [&](const handle_t &left, const handle_t &right) {
+          graph.create_edge(left, right);
+          edges.insert(graph.edge_handle(left, right));
+        };
+        if (loops & END_TO_START) {
+          add_edge(n, n);
+        }
+        if (loops & END_TO_END) {
+          add_edge(n, graph.flip(n));
+        }
+        if (loops & START_TO_START) {
+          add_edge(graph.flip(n), n);
+        }
+        if (neighbors) {
+          add_edge(a, n);
+          add_edge(n, b);
+          // the end of a meets both ends of n
+          add_edge(a, graph.flip(n));
+          // so that a -> n -> b can be a circular path
+          add_edge(b, a);
+        }
+
+        // make sure the graph has exactly these edges, from every direction
+        auto check_edges = [&](const set<edge_t> &expected) {
+          for (const handle_t &left : handles) {
+            for (const handle_t &right : handles) {
+              assert(graph.has_edge(left, right) ==
+                     (bool)expected.count(graph.edge_handle(left, right)));
+            }
+          }
+          for (const handle_t &h : handles) {
+            for (bool go_left : {false, true}) {
+              multiset<handle_t> found, wanted;
+              graph.follow_edges(h, go_left, [&](const handle_t &next) {
+                found.insert(next);
+              });
+              for (const handle_t &other : handles) {
+                if (expected.count(go_left ? graph.edge_handle(other, h)
+                                           : graph.edge_handle(h, other))) {
+                  wanted.insert(other);
+                }
+              }
+              assert(found == wanted);
+              assert(graph.get_degree(h, go_left) == wanted.size());
+            }
+          }
+          multiset<edge_t> listed;
+          graph.for_each_edge([&](const edge_t &e) { listed.insert(e); });
+          assert(listed == multiset<edge_t>(expected.begin(), expected.end()));
+          assert(graph.get_edge_count() == expected.size());
+        };
+
+        // flip node n's strands in a handle or an edge
+        auto flip_n = [&](const handle_t &h) {
+          return graph.get_id(h) == n_id ? graph.flip(h) : h;
+        };
+        auto flip_n_edges = [&](const set<edge_t> &original) {
+          set<edge_t> flipped;
+          for (const edge_t &e : original) {
+            flipped.insert(graph.edge_handle(flip_n(e.first), flip_n(e.second)));
+          }
+          return flipped;
+        };
+
+        // paths through n, including ones that take the self-loops
+        vector<pair<vector<handle_t>, bool>> walks;
+        if (neighbors) {
+          walks.emplace_back(vector<handle_t>{a, n, b}, false);
+          walks.emplace_back(vector<handle_t>{graph.flip(b), graph.flip(n), graph.flip(a)}, false);
+          walks.emplace_back(vector<handle_t>{a, n, b}, true);
+        }
+        if (loops & END_TO_START) {
+          if (neighbors) {
+            walks.emplace_back(vector<handle_t>{a, n, n, n, b}, false);
+          }
+          walks.emplace_back(vector<handle_t>{n, n}, false);
+          walks.emplace_back(vector<handle_t>{n}, true);
+          walks.emplace_back(vector<handle_t>{graph.flip(n), graph.flip(n)}, true);
+        }
+        if (loops & END_TO_END) {
+          if (neighbors) {
+            walks.emplace_back(vector<handle_t>{a, n, graph.flip(n), graph.flip(a)}, false);
+          }
+          walks.emplace_back(vector<handle_t>{n, graph.flip(n)}, false);
+        }
+        if (loops & START_TO_START) {
+          if (neighbors) {
+            walks.emplace_back(vector<handle_t>{graph.flip(b), graph.flip(n), n, b}, false);
+          }
+          walks.emplace_back(vector<handle_t>{graph.flip(n), n}, false);
+        }
+        if ((loops & END_TO_END) && (loops & START_TO_START)) {
+          walks.emplace_back(vector<handle_t>{n, graph.flip(n)}, true);
+        }
+
+        vector<path_handle_t> paths;
+        vector<string> spelled;
+        size_t visits_to_n = 0;
+        for (size_t i = 0; i < walks.size(); i++) {
+          path_handle_t p = graph.create_path_handle("p" + to_string(i), walks[i].second);
+          string seq;
+          for (const handle_t &h : walks[i].first) {
+            graph.append_step(p, h);
+            seq += graph.get_sequence(h);
+            visits_to_n += (graph.get_id(h) == n_id);
+          }
+          paths.push_back(p);
+          spelled.push_back(seq);
+        }
+
+        // make sure every path follows edges of the graph, and spells what it did
+        auto check_paths = [&]() {
+          size_t steps_on_n = 0;
+          graph.for_each_step_on_handle(n, [&](const step_handle_t &step) {
+            assert(graph.get_id(graph.get_handle_of_step(step)) == n_id);
+            steps_on_n++;
+          });
+          assert(steps_on_n == visits_to_n);
+          for (size_t i = 0; i < walks.size(); i++) {
+            const vector<handle_t> &walk = walks[i].first;
+            assert(graph.get_is_circular(paths[i]) == walks[i].second);
+            assert(graph.get_step_count(paths[i]) == walk.size());
+            vector<handle_t> steps;
+            string seq;
+            for (handle_t h : graph.scan_path(paths[i])) {
+              steps.push_back(h);
+              seq += graph.get_sequence(h);
+            }
+            assert(steps == walk);
+            assert(seq == spelled[i]);
+            for (size_t j = 0; j + 1 < walk.size(); j++) {
+              assert(graph.has_edge(walk[j], walk[j + 1]));
+            }
+            if (walks[i].second) {
+              assert(graph.has_edge(walk.back(), walk.front()));
+            }
+          }
+        };
+
+        check_edges(edges);
+        check_paths();
+
+        // flip n, which leaves it with its old reverse strand as forward
+        handle_t flipped = graph.apply_orientation(graph.flip(n));
+        assert(flipped == n);
+        assert(graph.get_sequence(n) == "CTGTAATC");
+        set<edge_t> flipped_edges = flip_n_edges(edges);
+        if (loops & END_TO_START) {
+          // a loop from end to start is still one
+          assert(flipped_edges.count(graph.edge_handle(n, n)));
+        }
+        if (loops & END_TO_END) {
+          // a loop on the end is now a loop on the start
+          assert(flipped_edges.count(graph.edge_handle(graph.flip(n), n)));
+        }
+        if (loops & START_TO_START) {
+          // and vice versa
+          assert(flipped_edges.count(graph.edge_handle(n, graph.flip(n))));
+        }
+        for (auto &walk : walks) {
+          for (handle_t &h : walk.first) {
+            h = flip_n(h);
+          }
+        }
+        check_edges(flipped_edges);
+        check_paths();
+
+        // and flipping it back restores the graph we started with
+        flipped = graph.apply_orientation(graph.flip(n));
+        assert(flipped == n);
+        assert(graph.get_sequence(n) == "GATTACAG");
+        for (auto &walk : walks) {
+          for (handle_t &h : walk.first) {
+            h = flip_n(h);
+          }
+        }
+        check_edges(edges);
+        check_paths();
+      }
+    }
+  }
+
+  cerr << "apply_orientation self-loop tests successful!" << endl;
+}
+
 template <typename PackedVectorImpl> void test_packed_vector_grows_with_zeros() {
   // Growing within capacity after a reserve() must expose zeros.
   {
@@ -5711,6 +5935,7 @@ int main(void) {
   test_iterators<PackedDeque<MappedBackend>>();
   test_packed_set();
   test_mutable_path_handle_graphs();
+  test_apply_orientation_self_loops();
   test_deletable_handle_graphs();
   test_serializable_handle_graphs();
   test_packed_graph();

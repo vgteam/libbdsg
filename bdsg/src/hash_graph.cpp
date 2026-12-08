@@ -234,7 +234,13 @@ namespace bdsg {
         
         // reverse the orientation of the handle in the edge lists
         for (vector<handle_t>* edge_list : {&node.left_edges, &node.right_edges}) {
-            for (const handle_t& target : *edge_list) {
+            for (handle_t& target : *edge_list) {
+                if (get_id(target) == get_id(handle)) {
+                    // a self-loop's backward pointer (if it has one) is also in this node's edge lists,
+                    // so we flip every self-loop record here, once, instead of looking for it
+                    target = flip(target);
+                    continue;
+                }
                 node_t& other_node = graph[get_id(target)];
                 auto& bwd_edge_list = get_is_reverse(target) ? other_node.right_edges : other_node.left_edges;
                 for (handle_t& bwd_handle : bwd_edge_list) {
