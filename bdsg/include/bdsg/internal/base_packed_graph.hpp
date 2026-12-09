@@ -1467,6 +1467,13 @@ handle_t BasePackedGraph<Backend>::apply_orientation(const handle_t& handle) {
             size_t edge_list_idx = graph_iv.get(g_iv_idx + (orientation ? GRAPH_START_EDGES_OFFSET : GRAPH_END_EDGES_OFFSET));
             while (edge_list_idx) {
                 handle_t target = decode_traversal(get_edge_target(edge_list_idx));
+                if (get_id(target) == get_id(handle)) {
+                    // a self-loop's backward pointer (if it has one) is also in this node's edge lists,
+                    // so we flip every self-loop record here, once, instead of looking for it
+                    set_edge_target(edge_list_idx, flip(target));
+                    edge_list_idx = get_next_edge_index(edge_list_idx);
+                    continue;
+                }
                 size_t backward_edge_idx = graph_iv.get(graph_iv_index(target) + (get_is_reverse(target) ?
                                                                                   GRAPH_END_EDGES_OFFSET :
                                                                                   GRAPH_START_EDGES_OFFSET));
