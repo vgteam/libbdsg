@@ -1931,13 +1931,15 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
                 }
 
 
-                //If we're keeping track of the traceback, then remember the distance to the start/end of the parent
-                if (is_reversed_in_parent(net)) {
-                    std::get<1>(*current_traceback) = 0; 
-                    std::get<2>(*current_traceback) = std::numeric_limits<int32_t>::min();
-                } else {
-                    std::get<1>(*current_traceback) = std::numeric_limits<int32_t>::min();
-                    std::get<2>(*current_traceback) = 0;
+                //If we're keeping track of the traceback, then remember the distance to the start/end of the parent.
+                //A child of a simple snarl has an edge to each bound, so the distance to either bound is 0.
+                //Its sign says which side of the child the walk leaves from (int32 min stands for -0, the start).
+                //A bound that the position cannot reach keeps the maximum value.
+                if (dist_start != std::numeric_limits<size_t>::max()) {
+                    std::get<1>(*current_traceback) = is_reversed_in_parent(net) ? 0 : std::numeric_limits<int32_t>::min();
+                }
+                if (dist_end != std::numeric_limits<size_t>::max()) {
+                    std::get<2>(*current_traceback) = is_reversed_in_parent(net) ? std::numeric_limits<int32_t>::min() : 0;
                 }
             }
             return;
@@ -1993,7 +1995,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
                 sum(distance_end_start , distance_start) < sum(distance_end_end , distance_end)) {
                 //If the distance to the end of the parent comes from the distance to the start of the node
                 std::get<2>(*current_traceback) = distance_end_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_end_start;
-            } else if (sum(distance_end_end , distance_end)) {
+            } else if (sum(distance_end_end , distance_end) != std::numeric_limits<size_t>::max()) {
                 //If the distance to the end of the parent comes from the distance to the end of the node
                 std::get<2>(*current_traceback) = distance_end_end;
             }
