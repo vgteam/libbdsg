@@ -1977,14 +1977,18 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         size_t start_length = is_chain(parent) ? node_length(start_bound) : 0;
         size_t end_length = is_chain(parent) ? node_length(end_bound) : 0;
 
-        //Get the distances from the bounds of the parent to the node we're looking at
-        size_t distance_start_start = start_bound == net ? 0 
+        //Get the distances from the bounds of the parent to the node we're looking at.
+        //Each is only ever added to the distance from the position to one end
+        //of the child, so where that distance is infinite we skip the query
+        //and leave the distance infinite.
+        constexpr size_t unreachable = std::numeric_limits<size_t>::max();
+        size_t distance_start_start = dist_start == unreachable ? unreachable : start_bound == net ? 0 
                 : sum(start_length, distance_in_parent(parent, start_bound, flip(net), graph));
-        size_t distance_start_end = start_bound == flip(net) ? 0 
+        size_t distance_start_end = dist_end == unreachable ? unreachable : start_bound == flip(net) ? 0 
                 : sum(start_length, distance_in_parent(parent, start_bound, net, graph));
-        size_t distance_end_start = end_bound == net ? 0 
+        size_t distance_end_start = dist_start == unreachable ? unreachable : end_bound == net ? 0 
                 : sum(end_length, distance_in_parent(parent, end_bound, flip(net), graph));
-        size_t distance_end_end = end_bound == flip(net) ? 0 
+        size_t distance_end_end = dist_end == unreachable ? unreachable : end_bound == flip(net) ? 0 
                 : sum(end_length, distance_in_parent(parent, end_bound, net, graph));
 
         size_t distance_start = dist_start;
@@ -2192,10 +2196,18 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         //other, and not in the same direction along the connecting path,
         //distance_end_start (the "normal" forward/forward case) has to flip
         //net2 to point back towards net1, and the others behave similarly.
-        size_t distance_start_start = distance_in_parent(common_ancestor, flip(net1), flip(net2), graph);
-        size_t distance_start_end = distance_in_parent(common_ancestor, flip(net1), net2, graph);
-        size_t distance_end_start = distance_in_parent(common_ancestor, net1, flip(net2), graph);
-        size_t distance_end_end = distance_in_parent(common_ancestor, net1, net2, graph);
+        //Each is only ever added to the distances from the positions to the
+        //ends of the children it joins, so where one of those is infinite we
+        //skip the query and leave the distance infinite.
+        constexpr size_t unreachable = std::numeric_limits<size_t>::max();
+        size_t distance_start_start = distance_to_start1 == unreachable || distance_to_start2 == unreachable ? unreachable
+            : distance_in_parent(common_ancestor, flip(net1), flip(net2), graph);
+        size_t distance_start_end = distance_to_start1 == unreachable || distance_to_end2 == unreachable ? unreachable
+            : distance_in_parent(common_ancestor, flip(net1), net2, graph);
+        size_t distance_end_start = distance_to_end1 == unreachable || distance_to_start2 == unreachable ? unreachable
+            : distance_in_parent(common_ancestor, net1, flip(net2), graph);
+        size_t distance_end_end = distance_to_end1 == unreachable || distance_to_end2 == unreachable ? unreachable
+            : distance_in_parent(common_ancestor, net1, net2, graph);
 
         size_t old_minimum = minimum_distance;
 
