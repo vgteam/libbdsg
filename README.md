@@ -62,6 +62,8 @@ cmake ..
 make -j 8
 ```
 
+This builds a shared library. To build a static library too, add `-DBUILD_STATIC_LIBRARY=ON` to the `cmake` command; to build only the static library, also add `-DBUILD_SHARED_LIBRARY=OFF -DBUILD_PYTHON_BINDINGS=OFF`.
+
 If the build fails, the Python bindings may be out of date with respect to the source files. See [PYBIND_README.md](PYBIND_README.md) for instructions on updating them. You may also need to install Doxygen. If you cannot install Doxygen, you can bypass the Doxygen portion of the build with `cmake .. -DRUN_DOXYGEN=OFF`.
 
 
