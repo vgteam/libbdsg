@@ -62,6 +62,8 @@ cmake ..
 make -j 8
 ```
 
+The `cmake` command has several CMake options you can turn on and odd, such as `BUILD_STATIC_LIBRARY`, `BUILD_SHARED_LIBRARY`, `BUILD_PYTHON_BINDINGS`, `USE_BUNDLED_DEPENDENCIES`, and `RUN_DOXYGEN`. By default, a shared library and Python bindings are built using bundled dependencies, and Doxygen is run.
+
 If the build fails, the Python bindings may be out of date with respect to the source files. See [PYBIND_README.md](PYBIND_README.md) for instructions on updating them. You may also need to install Doxygen. If you cannot install Doxygen, you can bypass the Doxygen portion of the build with `cmake .. -DRUN_DOXYGEN=OFF`.
 
 

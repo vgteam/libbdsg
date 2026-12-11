@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.10)
 # We can't use CMake 3.11 until we no longer have to run on Ubuntu 18.04.
 
 include(FindPkgConfig)
+include(CMakeDependentOption)
 
 # Make MACOSX_RPATH on explicitly, so non-installed libraries use @rpath in install name
 set(CMAKE_MACOSX_RPATH ON)
@@ -13,7 +14,15 @@ project(bdsg)
 option(RUN_DOXYGEN "Build Doxygen files required for Breathe-based docs" ON)
 option(BUILD_PYTHON_BINDINGS "Compile the bdsg Python module" ON)
 option(OPTIMIZE "Build with optimization" ON)
-OPTION(USE_INSTALLED_LIBHANDLEGRAPH "Use the version of libhandlegraph installed on the system, if it exists, instead of the bundled version [default: off]" OFF)
+cmake_dependent_option(BUILD_SHARED_LIBRARY "Build libbdsg as a shared library" ON "NOT BUILD_PYTHON_BINDINGS" ON)
+option(BUILD_STATIC_LIBRARY "Build libbdsg as a static library" OFF)
+# TODO: We ought to be able to individually use installed or bundled
+# dependencies, and fall back to bundled when not installed.
+option(USE_BUNDLED_DEPENDENCIES "Use all bundled versions if on, or all system-installed versions if off." ON)
+
+if (NOT BUILD_SHARED_LIBRARY AND NOT BUILD_STATIC_LIBRARY)
+    message(FATAL_ERROR "Nothing to build: turn on BUILD_SHARED_LIBRARY or BUILD_STATIC_LIBRARY")
+endif()
 
 # TODO: We can only do out-of-source builds!
 # TODO: How do we error out meaningfully on in-source builds?
@@ -158,32 +167,72 @@ include_directories("${PROJECT_SOURCE_DIR}")
 # Add external projects
 include(ExternalProject)
 
-# sdsl-lite (gives an "sdsl" target)
-set(BUILD_SHARED_LIBS ON CACHE BOOL "Build sdsl-lite shared libraries")
-if (NOT TARGET sdsl)
-    add_subdirectory("${bdsg_DIR}/deps/sdsl-lite")
-endif()
-if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
-    # It produces divsufsort and divsufsort64 targets that don't know they need OMP on Mac.
-    set_target_properties(divsufsort PROPERTIES LINK_FLAGS "-lomp")
-    set_target_properties(divsufsort64 PROPERTIES LINK_FLAGS "-lomp")
+if (NOT USE_BUNDLED_DEPENDENCIES)
+    # Find sdsl-lite (and this divsufsort)
+    pkg_check_modules(sdsl REQUIRED IMPORTED_TARGET sdsl-lite)
+
+    # Find dependencies by sniffing headers
+    add_library(bdsg_installed_headers INTERFACE)
+    foreach (HEADER dynamic/dynamic.hpp tsl/hopscotch_map.h BooPHF.h sparsepp/spp.h mio/mmap.hpp)
+        # Turn the header into a variable name to use
+        string(MAKE_C_IDENTIFIER "${HEADER}_INCLUDE_DIR" HEADER_DIR_VARIABLE)
+        find_path(${HEADER_DIR_VARIABLE} ${HEADER})
+        if (NOT ${HEADER_DIR_VARIABLE})
+            message(FATAL_ERROR "Could not find installed ${HEADER}")
+        endif()
+        target_include_directories(bdsg_installed_headers INTERFACE "${${HEADER_DIR_VARIABLE}}")
+    endforeach()
+
+    set(bdsg_DEPENDENCY_TARGETS PkgConfig::sdsl bdsg_installed_headers)
+else()
+    # sdsl-lite (gives an "sdsl" target)
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "Build sdsl-lite shared libraries")
+    if (NOT TARGET sdsl)
+        add_subdirectory("${bdsg_DIR}/deps/sdsl-lite")
+    endif()
+
+    if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+        # sdsl-lite divsufsort and divsufsort64 targets don't know they need OMP on Mac.
+        set_target_properties(divsufsort PROPERTIES LINK_FLAGS "-lomp")
+        set_target_properties(divsufsort64 PROPERTIES LINK_FLAGS "-lomp")
+    endif()
+
+    # hopscotch_map (required by DYNAMIC, gives a "tsl::hopscotch_map" target)
+    # TODO: Doesn't seem to actually ship any libraries?
+    if (NOT TARGET tsl::hopscotch_map)
+        add_subdirectory("${bdsg_DIR}/deps/hopscotch-map")
+    endif()
+
+    # DYNAMIC (header only)
+    # Does not ship its own install step or define a target, so we make our own target
+    add_library(dynamic INTERFACE)
+    target_include_directories(dynamic INTERFACE "${bdsg_DIR}/deps/DYNAMIC/include")
+    target_link_libraries(dynamic INTERFACE tsl::hopscotch_map)
+
+    # BBHash perfect hasher (header only)
+    # Does not ship its own install step or define a target, so we make our own target
+    add_library(bbhash INTERFACE)
+    target_include_directories(bbhash INTERFACE "${bdsg_DIR}/deps/BBHash/")
+    # We would be able to use public_header for the one header, but that's not allowed with IMPORTED libraries.
+
+    # sparsepp (header only)
+    # Does not ship its own install step or define a target, so we make our own target
+    add_library(sparsepp INTERFACE)
+    target_include_directories(sparsepp INTERFACE "${bdsg_DIR}/deps/sparsepp/")
+
+    # mio (header only)
+    if (NOT TARGET mio::mio)
+        add_subdirectory("${bdsg_DIR}/deps/mio")
+    endif()
+
+    set(bdsg_DEPENDENCY_TARGETS sdsl tsl::hopscotch_map dynamic bbhash sparsepp mio::mio)
 endif()
 
-# hopscotch_map (required by DYNAMIC, gives a "tsl::hopscotch_map" target)
-if (NOT TARGET tsl::hopscotch_map)
-    add_subdirectory("${bdsg_DIR}/deps/hopscotch-map")
-endif()
-
-# DYNAMIC (header only)
-# Does not ship its own install step or define a target, so we make our own target
-add_library(dynamic INTERFACE)
-target_include_directories(dynamic INTERFACE "${bdsg_DIR}/deps/DYNAMIC/include")
-target_link_libraries(dynamic INTERFACE tsl::hopscotch_map)
-
-# libhandlegraph (full build using its cmake config)
-# Produces handlegraph_shared and handlegraph_static targets (as well as handlegraph_objs)
-if (USE_INSTALLED_LIBHANDLEGRAPH)
-    find_package(libhandlegraph)
+# libhandlegraph
+# Produces libhandlegraph::handlegraph_shared and
+# libhandlegraph::handlegraph_static targets (as well as handlegraph_objs)
+if (NOT USE_BUNDLED_DEPENDENCIES)
+    find_package(libhandlegraph REQUIRED)
 endif()
 if (${libhandlegraph_FOUND})
     message("Using installed libhandlegraph")
@@ -194,23 +243,6 @@ else ()
     if (NOT TARGET handlegraph_shared AND NOT TARGET handlegraph)
         add_subdirectory("${bdsg_DIR}/deps/libhandlegraph")
     endif()
-endif()
-
-
-# BBHash perfect hasher (header only)
-# Does not ship its own install step or define a target, so we make our own target
-add_library(bbhash INTERFACE)
-target_include_directories(bbhash INTERFACE "${bdsg_DIR}/deps/BBHash/")
-# We would be able to use public_header for the one header, but that's not allowed with IMPORTED libraries.
-
-# sparsepp (header only)
-# Does not ship its own install step or define a target, so we make our own target
-add_library(sparsepp INTERFACE)
-target_include_directories(sparsepp INTERFACE "${bdsg_DIR}/deps/sparsepp/")
-
-# mio (header only)
-if (NOT TARGET mio::mio)
-    add_subdirectory("${bdsg_DIR}/deps/mio")
 endif()
 
 if (BUILD_PYTHON_BINDINGS)
@@ -299,8 +331,8 @@ endif()
 #set(CMAKE_BUILD_TYPE Release)
 set(CMAKE_BUILD_TYPE Debug)
 
-# set up our target executable and specify its dependencies and includes
-add_library(bdsg_objs OBJECT
+# Make a list of all the source files
+set(bdsg_SOURCES
   ${bdsg_DIR}/src/eades_algorithm.cpp
   ${bdsg_DIR}/src/hash_graph.cpp
   ${bdsg_DIR}/src/is_single_stranded.cpp
@@ -326,91 +358,93 @@ set(bdsg_INCLUDES
 )
 # Note that binder_INCLUDE will be empty if Binder isn't in use.
 
-# Targets we depend on that are real library targets that we can install.
+# Targets we depend on that are real library targets.
 set(bdsg_TARGET_DEPS
-  sdsl
-  tsl::hopscotch_map
-  dynamic
-  handlegraph_shared
-  bbhash
-  sparsepp
-  mio::mio
+  ${bdsg_DEPENDENCY_TARGETS}
   PkgConfig::Jansson
   Boost::boost)
 
 set(bdsg_LIBS
   ${bdsg_TARGET_DEPS}
+  libhandlegraph::handlegraph_shared
   ${PLATFORM_EXTRA_LIB_FLAGS})
 
-if (BUILD_PYTHON_BINDINGS)
-    add_dependencies(bdsg_objs binder)
+set(bdsg_STATIC_LIBS
+  ${bdsg_TARGET_DEPS}
+  libhandlegraph::handlegraph_static
+  ${PLATFORM_EXTRA_LIB_FLAGS})
+
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-fno-semantic-interposition HAVE_NO_SEMANTIC_INTERPOSITION)
+
+# The library targets to install
+set(bdsg_LIBRARY_TARGETS)
+
+if (BUILD_SHARED_LIBRARY)
+    add_library(libbdsg SHARED ${bdsg_SOURCES})
+    set_target_properties(libbdsg PROPERTIES OUTPUT_NAME "bdsg")
+    set_target_properties(libbdsg PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+    if (HAVE_NO_SEMANTIC_INTERPOSITION)
+        # GCC needs this to allow inlining when it builds position-independent code.
+        target_compile_options(libbdsg PRIVATE -fno-semantic-interposition)
+    endif()
+    # Make sure we can find our dependency libraries after installation, if we aren't installing into the system search path
+    set_target_properties(libbdsg PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
+    target_link_libraries(libbdsg PUBLIC ${bdsg_LIBS})
+    # Remember to bring along the includes.
+    # Since we have a directory structure of headers, we can't just associate the
+    # individual header files as PUBLIC_HEADERS and PRIVATE_HEADERS on the target.
+    target_include_directories(libbdsg PUBLIC ${bdsg_INCLUDES})
+
+    if (BUILD_PYTHON_BINDINGS)
+        add_dependencies(libbdsg binder)
+    endif()
+
+    list(APPEND bdsg_LIBRARY_TARGETS libbdsg)
 endif()
 
-target_include_directories(bdsg_objs PUBLIC ${bdsg_INCLUDES})
-set_target_properties(bdsg_objs PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+if (BUILD_STATIC_LIBRARY)
+    add_library(libbdsg_static STATIC ${bdsg_SOURCES})
+    set_target_properties(libbdsg_static PROPERTIES OUTPUT_NAME "bdsg")
+    set_target_properties(libbdsg_static PROPERTIES POSITION_INDEPENDENT_CODE FALSE)
+    target_link_libraries(libbdsg_static PUBLIC ${bdsg_STATIC_LIBS})
+    target_include_directories(libbdsg_static PUBLIC ${bdsg_INCLUDES})
 
-if (CMAKE_MAJOR_VERSION EQUAL "3" AND (CMAKE_MINOR_VERSION EQUAL "10" OR CMAKE_MINOR_VERSION EQUAL "11"))
-    # Before CMake 3.12 we can't use target_link_libraries on an object library to convey the need to use depencies' include directories
-    get_target_property(sdsl_INCLUDE sdsl INTERFACE_INCLUDE_DIRECTORIES)
-    target_include_directories(bdsg_objs PUBLIC ${sdsl_INCLUDE})
-    get_target_property(hopscotch_map_INCLUDE tsl::hopscotch_map INTERFACE_INCLUDE_DIRECTORIES)
-    target_include_directories(bdsg_objs PUBLIC ${hopscotch_map_INCLUDE})
-    get_target_property(dynamic_INCLUDE dynamic INTERFACE_INCLUDE_DIRECTORIES)
-    target_include_directories(bdsg_objs PUBLIC ${dynamic_INCLUDE})
-    get_target_property(handlegraph_INCLUDE handlegraph_shared INTERFACE_INCLUDE_DIRECTORIES)
-    target_include_directories(bdsg_objs PUBLIC ${handlegraph_INCLUDE})
-    get_target_property(bbhash_INCLUDE bbhash INTERFACE_INCLUDE_DIRECTORIES)
-    target_include_directories(bdsg_objs PUBLIC ${bbhash_INCLUDE})
-    get_target_property(sparsepp_INCLUDE sparsepp INTERFACE_INCLUDE_DIRECTORIES)
-    target_include_directories(bdsg_objs PUBLIC ${sparsepp_INCLUDE})
-else()
-    # Set all the libs as public dependencies of the object library
-    target_link_libraries(bdsg_objs PUBLIC ${bdsg_LIBS})
+    list(APPEND bdsg_LIBRARY_TARGETS libbdsg_static)
 endif()
-
-add_library(libbdsg SHARED $<TARGET_OBJECTS:bdsg_objs>)
-set_target_properties(libbdsg PROPERTIES OUTPUT_NAME "bdsg")
-set_target_properties(libbdsg PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
-# Make sure we can find our dependency libraries after installation, if we aren't installing into the system search path
-set_target_properties(libbdsg PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
-# Since we have a directory structure of headers, we can't just associate the
-# individual header files as PUBLIC_HEADERS and PRIVATE_HEADERS on the target.
-
-# On older CMake, libraries weren't added as dependencies of the object library
-# (which is not yet possible) so we need to add them as dependencies of the
-# actual library. On Mac, we always need to do this, because you can't link a
-# library there without the libraries it depends on at runtime.
-target_link_libraries(libbdsg PUBLIC ${bdsg_LIBS})
-
-
-# Remember to bring along the includes
-target_include_directories(libbdsg PUBLIC ${bdsg_INCLUDES})
 
 # This is what we want to actually install for users.
 # Dependencies from add_subdirectory install themselves, and the interface
 # targets we make are header-only and get their heraders copied later.
-install(TARGETS libbdsg 
+install(TARGETS ${bdsg_LIBRARY_TARGETS}
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         PUBLIC_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         PRIVATE_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 # Install headers separately. See <https://stackoverflow.com/a/54285948>
 install(DIRECTORY ${bdsg_DIR}/include/bdsg
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
-# Install headers from all dependencies. Make sure to use a trailing slash to
-# dump all contents rather than the directory. Don't install Binder's includes
-# since we don't need headers for the Python module.
-install(DIRECTORY "${bdsg_DIR}/deps/DYNAMIC/include/"
-                  "${bdsg_DIR}/deps/BBHash/"
-                  "${bdsg_DIR}/deps/sparsepp/sparsepp"
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-        FILES_MATCHING
-        PATTERN "*.hpp"
-        PATTERN "*.h")
+if (USE_BUNDLED_DEPENDENCIES)
+    # Install headers from all dependencies. Make sure to use a trailing slash to
+    # dump all contents rather than the directory. Don't install Binder's includes
+    # since we don't need headers for the Python module.
+    install(DIRECTORY "${bdsg_DIR}/deps/DYNAMIC/include/"
+                      "${bdsg_DIR}/deps/BBHash/"
+                      "${bdsg_DIR}/deps/sparsepp/sparsepp"
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+            FILES_MATCHING
+            PATTERN "*.hpp"
+            PATTERN "*.h")
+endif()
 
 add_executable(test_libbdsg
   ${bdsg_DIR}/src/test_libbdsg.cpp)
-target_link_libraries(test_libbdsg libbdsg)
+if (BUILD_SHARED_LIBRARY)
+    target_link_libraries(test_libbdsg libbdsg)
+else()
+    target_link_libraries(test_libbdsg libbdsg_static)
+endif()
 set_target_properties(test_libbdsg PROPERTIES OUTPUT_NAME "test_libbdsg")
 set_target_properties(test_libbdsg PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
 
