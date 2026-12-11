@@ -1918,7 +1918,7 @@ CompatIntVector<Alloc>& CompatIntVector<Alloc>::operator=(CompatIntVector&& othe
 }
 
 template<typename Alloc>
-size_t CompatIntVector<Alloc>::size() const {
+inline size_t CompatIntVector<Alloc>::size() const {
     return length;
 }
 
@@ -2057,7 +2057,7 @@ void CompatIntVector<Alloc>::pack(size_t index, uint64_t value, size_t width) {
 }
 
 template<typename Alloc>
-uint64_t CompatIntVector<Alloc>::unpack(size_t index, size_t width) const {
+inline uint64_t CompatIntVector<Alloc>::unpack(size_t index, size_t width) const {
     // Find the bit index we start at
     size_t start_bit = index * width;
     // And then load.
@@ -2083,12 +2083,12 @@ auto CompatIntVector<Alloc>::Proxy::operator=(uint64_t new_value) -> Proxy& {
 }
 
 template<typename Alloc>
-CompatIntVector<Alloc>::ConstProxy::ConstProxy(const CompatIntVector& parent, size_t index) : parent(parent), index(index) {
+inline CompatIntVector<Alloc>::ConstProxy::ConstProxy(const CompatIntVector& parent, size_t index) : parent(parent), index(index) {
     // Nothing to do!
 }
 
 template<typename Alloc>
-CompatIntVector<Alloc>::ConstProxy::operator uint64_t () const {
+inline CompatIntVector<Alloc>::ConstProxy::operator uint64_t () const {
     return parent.unpack(index, parent.bit_width);
 }
 
@@ -2102,7 +2102,7 @@ auto CompatIntVector<Alloc>::at(size_t index) -> Proxy {
 }
 
 template<typename Alloc>
-auto CompatIntVector<Alloc>::at(size_t index) const -> ConstProxy {
+inline auto CompatIntVector<Alloc>::at(size_t index) const -> ConstProxy {
     if (index > size()) {
         throw std::out_of_range("Accessing index " + std::to_string(index) +
             " in integer vector of length " + std::to_string(size()));
@@ -2116,7 +2116,7 @@ auto CompatIntVector<Alloc>::operator[](size_t index) -> Proxy {
 }
 
 template<typename Alloc>
-auto CompatIntVector<Alloc>::operator[](size_t index) const -> ConstProxy {
+inline auto CompatIntVector<Alloc>::operator[](size_t index) const -> ConstProxy {
     return ConstProxy(*this, index);
 }
 
@@ -2189,7 +2189,7 @@ T* Pointer<T>::operator->() const {
 }
 
 template<typename T>
-Pointer<T>::operator T* () const {
+inline Pointer<T>::operator T* () const {
     return get();
 }
 
@@ -2213,7 +2213,7 @@ T* Pointer<T>::operator+(size_t items) const {
 }
 
 template<typename T>
-T* Pointer<T>::get() const {
+inline T* Pointer<T>::get() const {
     if (offset == std::numeric_limits<int64_t>::max()) {
         return nullptr;
     } else if (local.load()) {
