@@ -64,6 +64,8 @@ make -j 8
 
 This builds a shared library. To build a static library too, add `-DBUILD_STATIC_LIBRARY=ON` to the `cmake` command; to build only the static library, also add `-DBUILD_SHARED_LIBRARY=OFF -DBUILD_PYTHON_BINDINGS=OFF`.
 
+To build against dependencies that are already installed, instead of the copies in `bdsg/deps`, add `-DUSE_INSTALLED_LIBHANDLEGRAPH_ONLY=ON -DUSE_INSTALLED_DEPENDENCIES_ONLY=ON`. CMake then finds libhandlegraph through its CMake package, sdsl-lite through pkg-config, and DYNAMIC, hopscotch-map, BBHash, sparsepp and mio by their headers, and it does not install any of their headers.
+
 If the build fails, the Python bindings may be out of date with respect to the source files. See [PYBIND_README.md](PYBIND_README.md) for instructions on updating them. You may also need to install Doxygen. If you cannot install Doxygen, you can bypass the Doxygen portion of the build with `cmake .. -DRUN_DOXYGEN=OFF`.
 
 

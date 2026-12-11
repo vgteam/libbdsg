@@ -16,6 +16,8 @@ option(OPTIMIZE "Build with optimization" ON)
 option(BUILD_SHARED_LIBRARY "Build libbdsg as a shared library, from position-independent code" ON)
 option(BUILD_STATIC_LIBRARY "Build libbdsg as a static library, from position-dependent code" OFF)
 OPTION(USE_INSTALLED_LIBHANDLEGRAPH "Use the version of libhandlegraph installed on the system, if it exists, instead of the bundled version [default: off]" OFF)
+OPTION(USE_INSTALLED_LIBHANDLEGRAPH_ONLY "Use the version of libhandlegraph installed on the system, which must exist [default: off]" OFF)
+OPTION(USE_INSTALLED_DEPENDENCIES_ONLY "Use the versions of sdsl-lite, DYNAMIC, hopscotch-map, BBHash, sparsepp and mio installed on the system, which must exist, instead of the bundled versions [default: off]" OFF)
 
 if (NOT BUILD_SHARED_LIBRARY AND NOT BUILD_STATIC_LIBRARY)
     message(FATAL_ERROR "Nothing to build: turn on BUILD_SHARED_LIBRARY or BUILD_STATIC_LIBRARY")
@@ -167,31 +169,70 @@ include_directories("${PROJECT_SOURCE_DIR}")
 # Add external projects
 include(ExternalProject)
 
-# sdsl-lite (gives an "sdsl" target)
-set(BUILD_SHARED_LIBS ON CACHE BOOL "Build sdsl-lite shared libraries")
-if (NOT TARGET sdsl)
-    add_subdirectory("${bdsg_DIR}/deps/sdsl-lite")
-endif()
-if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
-    # It produces divsufsort and divsufsort64 targets that don't know they need OMP on Mac.
-    set_target_properties(divsufsort PROPERTIES LINK_FLAGS "-lomp")
-    set_target_properties(divsufsort64 PROPERTIES LINK_FLAGS "-lomp")
-endif()
+if (USE_INSTALLED_DEPENDENCIES_ONLY)
+    # sdsl-lite and the divsufsort libraries it needs, through pkg-config
+    pkg_check_modules(sdsl REQUIRED IMPORTED_TARGET sdsl-lite)
 
-# hopscotch_map (required by DYNAMIC, gives a "tsl::hopscotch_map" target)
-if (NOT TARGET tsl::hopscotch_map)
-    add_subdirectory("${bdsg_DIR}/deps/hopscotch-map")
-endif()
+    # The header-only dependencies, found by one header of each
+    add_library(bdsg_installed_headers INTERFACE)
+    foreach (HEADER dynamic/dynamic.hpp tsl/hopscotch_map.h BooPHF.h sparsepp/spp.h mio/mmap.hpp)
+        string(MAKE_C_IDENTIFIER "${HEADER}_INCLUDE_DIR" HEADER_DIR_VARIABLE)
+        find_path(${HEADER_DIR_VARIABLE} ${HEADER})
+        if (NOT ${HEADER_DIR_VARIABLE})
+            message(FATAL_ERROR "Could not find installed ${HEADER}")
+        endif()
+        target_include_directories(bdsg_installed_headers INTERFACE "${${HEADER_DIR_VARIABLE}}")
+    endforeach()
 
-# DYNAMIC (header only)
-# Does not ship its own install step or define a target, so we make our own target
-add_library(dynamic INTERFACE)
-target_include_directories(dynamic INTERFACE "${bdsg_DIR}/deps/DYNAMIC/include")
-target_link_libraries(dynamic INTERFACE tsl::hopscotch_map)
+    set(bdsg_DEPENDENCY_TARGETS PkgConfig::sdsl bdsg_installed_headers)
+else()
+    # sdsl-lite (gives an "sdsl" target)
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "Build sdsl-lite shared libraries")
+    if (NOT TARGET sdsl)
+        add_subdirectory("${bdsg_DIR}/deps/sdsl-lite")
+    endif()
+    if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+        # It produces divsufsort and divsufsort64 targets that don't know they need OMP on Mac.
+        set_target_properties(divsufsort PROPERTIES LINK_FLAGS "-lomp")
+        set_target_properties(divsufsort64 PROPERTIES LINK_FLAGS "-lomp")
+    endif()
+
+    # hopscotch_map (required by DYNAMIC, gives a "tsl::hopscotch_map" target)
+    if (NOT TARGET tsl::hopscotch_map)
+        add_subdirectory("${bdsg_DIR}/deps/hopscotch-map")
+    endif()
+
+    # DYNAMIC (header only)
+    # Does not ship its own install step or define a target, so we make our own target
+    add_library(dynamic INTERFACE)
+    target_include_directories(dynamic INTERFACE "${bdsg_DIR}/deps/DYNAMIC/include")
+    target_link_libraries(dynamic INTERFACE tsl::hopscotch_map)
+
+    # BBHash perfect hasher (header only)
+    # Does not ship its own install step or define a target, so we make our own target
+    add_library(bbhash INTERFACE)
+    target_include_directories(bbhash INTERFACE "${bdsg_DIR}/deps/BBHash/")
+    # We would be able to use public_header for the one header, but that's not allowed with IMPORTED libraries.
+
+    # sparsepp (header only)
+    # Does not ship its own install step or define a target, so we make our own target
+    add_library(sparsepp INTERFACE)
+    target_include_directories(sparsepp INTERFACE "${bdsg_DIR}/deps/sparsepp/")
+
+    # mio (header only)
+    if (NOT TARGET mio::mio)
+        add_subdirectory("${bdsg_DIR}/deps/mio")
+    endif()
+
+    set(bdsg_DEPENDENCY_TARGETS sdsl tsl::hopscotch_map dynamic bbhash sparsepp mio::mio)
+endif()
 
 # libhandlegraph (full build using its cmake config)
-# Produces handlegraph_shared and handlegraph_static targets (as well as handlegraph_objs)
-if (USE_INSTALLED_LIBHANDLEGRAPH)
+# Produces libhandlegraph::handlegraph_shared and
+# libhandlegraph::handlegraph_static targets (as well as handlegraph_objs)
+if (USE_INSTALLED_LIBHANDLEGRAPH_ONLY)
+    find_package(libhandlegraph REQUIRED)
+elseif (USE_INSTALLED_LIBHANDLEGRAPH)
     find_package(libhandlegraph)
 endif()
 if (${libhandlegraph_FOUND})
@@ -203,23 +244,6 @@ else ()
     if (NOT TARGET handlegraph_shared AND NOT TARGET handlegraph)
         add_subdirectory("${bdsg_DIR}/deps/libhandlegraph")
     endif()
-endif()
-
-
-# BBHash perfect hasher (header only)
-# Does not ship its own install step or define a target, so we make our own target
-add_library(bbhash INTERFACE)
-target_include_directories(bbhash INTERFACE "${bdsg_DIR}/deps/BBHash/")
-# We would be able to use public_header for the one header, but that's not allowed with IMPORTED libraries.
-
-# sparsepp (header only)
-# Does not ship its own install step or define a target, so we make our own target
-add_library(sparsepp INTERFACE)
-target_include_directories(sparsepp INTERFACE "${bdsg_DIR}/deps/sparsepp/")
-
-# mio (header only)
-if (NOT TARGET mio::mio)
-    add_subdirectory("${bdsg_DIR}/deps/mio")
 endif()
 
 if (BUILD_PYTHON_BINDINGS)
@@ -338,12 +362,7 @@ set(bdsg_INCLUDES
 
 # Targets we depend on that are real library targets that we can install.
 set(bdsg_TARGET_DEPS
-  sdsl
-  tsl::hopscotch_map
-  dynamic
-  bbhash
-  sparsepp
-  mio::mio
+  ${bdsg_DEPENDENCY_TARGETS}
   PkgConfig::Jansson
   Boost::boost)
 
@@ -410,16 +429,18 @@ install(TARGETS ${bdsg_LIBRARY_TARGETS}
 # Install headers separately. See <https://stackoverflow.com/a/54285948>
 install(DIRECTORY ${bdsg_DIR}/include/bdsg
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
-# Install headers from all dependencies. Make sure to use a trailing slash to
-# dump all contents rather than the directory. Don't install Binder's includes
-# since we don't need headers for the Python module.
-install(DIRECTORY "${bdsg_DIR}/deps/DYNAMIC/include/"
-                  "${bdsg_DIR}/deps/BBHash/"
-                  "${bdsg_DIR}/deps/sparsepp/sparsepp"
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-        FILES_MATCHING
-        PATTERN "*.hpp"
-        PATTERN "*.h")
+if (NOT USE_INSTALLED_DEPENDENCIES_ONLY)
+    # Install headers from all dependencies. Make sure to use a trailing slash to
+    # dump all contents rather than the directory. Don't install Binder's includes
+    # since we don't need headers for the Python module.
+    install(DIRECTORY "${bdsg_DIR}/deps/DYNAMIC/include/"
+                      "${bdsg_DIR}/deps/BBHash/"
+                      "${bdsg_DIR}/deps/sparsepp/sparsepp"
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+            FILES_MATCHING
+            PATTERN "*.hpp"
+            PATTERN "*.h")
+endif()
 
 add_executable(test_libbdsg
   ${bdsg_DIR}/src/test_libbdsg.cpp)
