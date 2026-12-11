@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.10)
 # We can't use CMake 3.11 until we no longer have to run on Ubuntu 18.04.
 
 include(FindPkgConfig)
+include(CMakeDependentOption)
 
 # Make MACOSX_RPATH on explicitly, so non-installed libraries use @rpath in install name
 set(CMAKE_MACOSX_RPATH ON)
@@ -13,15 +14,14 @@ project(bdsg)
 option(RUN_DOXYGEN "Build Doxygen files required for Breathe-based docs" ON)
 option(BUILD_PYTHON_BINDINGS "Compile the bdsg Python module" ON)
 option(OPTIMIZE "Build with optimization" ON)
-option(BUILD_SHARED_LIBRARY "Build libbdsg as a shared library, from position-independent code" ON)
-option(BUILD_STATIC_LIBRARY "Build libbdsg as a static library, from position-dependent code" OFF)
-OPTION(USE_INSTALLED_DEPENDENCIES_ONLY "Use the versions of sdsl-lite, DYNAMIC, hopscotch-map, BBHash, sparsepp and mio installed on the system, which must exist, instead of the bundled versions [default: off]" OFF)
+cmake_dependent_option(BUILD_SHARED_LIBRARY "Build libbdsg as a shared library" ON "NOT BUILD_PYTHON_BINDINGS" ON)
+option(BUILD_STATIC_LIBRARY "Build libbdsg as a static library" OFF)
+# TODO: We ought to be able to individually use installed or bundled
+# dependencies, and fall back to bundled when not installed.
+option(USE_BUNDLED_DEPENDENCIES "Use all bundled versions if on, or all system-installed versions if off." ON)
 
 if (NOT BUILD_SHARED_LIBRARY AND NOT BUILD_STATIC_LIBRARY)
     message(FATAL_ERROR "Nothing to build: turn on BUILD_SHARED_LIBRARY or BUILD_STATIC_LIBRARY")
-endif()
-if (BUILD_PYTHON_BINDINGS AND NOT BUILD_SHARED_LIBRARY)
-    message(FATAL_ERROR "The Python bindings need the shared library: turn on BUILD_SHARED_LIBRARY or turn off BUILD_PYTHON_BINDINGS")
 endif()
 
 # TODO: We can only do out-of-source builds!
@@ -167,13 +167,14 @@ include_directories("${PROJECT_SOURCE_DIR}")
 # Add external projects
 include(ExternalProject)
 
-if (USE_INSTALLED_DEPENDENCIES_ONLY)
-    # sdsl-lite and the divsufsort libraries it needs, through pkg-config
+if (NOT USE_BUNDLED_DEPENDENCIES)
+    # Find sdsl-lite (and this divsufsort)
     pkg_check_modules(sdsl REQUIRED IMPORTED_TARGET sdsl-lite)
 
-    # The header-only dependencies, found by one header of each
+    # Find dependencies by sniffing headers
     add_library(bdsg_installed_headers INTERFACE)
     foreach (HEADER dynamic/dynamic.hpp tsl/hopscotch_map.h BooPHF.h sparsepp/spp.h mio/mmap.hpp)
+        # Turn the header into a variable name to use
         string(MAKE_C_IDENTIFIER "${HEADER}_INCLUDE_DIR" HEADER_DIR_VARIABLE)
         find_path(${HEADER_DIR_VARIABLE} ${HEADER})
         if (NOT ${HEADER_DIR_VARIABLE})
@@ -189,13 +190,15 @@ else()
     if (NOT TARGET sdsl)
         add_subdirectory("${bdsg_DIR}/deps/sdsl-lite")
     endif()
+
     if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
-        # It produces divsufsort and divsufsort64 targets that don't know they need OMP on Mac.
+        # sdsl-lite divsufsort and divsufsort64 targets don't know they need OMP on Mac.
         set_target_properties(divsufsort PROPERTIES LINK_FLAGS "-lomp")
         set_target_properties(divsufsort64 PROPERTIES LINK_FLAGS "-lomp")
     endif()
 
     # hopscotch_map (required by DYNAMIC, gives a "tsl::hopscotch_map" target)
+    # TODO: Doesn't seem to actually ship any libraries?
     if (NOT TARGET tsl::hopscotch_map)
         add_subdirectory("${bdsg_DIR}/deps/hopscotch-map")
     endif()
@@ -228,12 +231,8 @@ endif()
 # libhandlegraph
 # Produces libhandlegraph::handlegraph_shared and
 # libhandlegraph::handlegraph_static targets (as well as handlegraph_objs)
-if (USE_INSTALLED_DEPENDENCIES_ONLY)
+if (NOT USE_BUNDLED_DEPENDENCIES)
     find_package(libhandlegraph REQUIRED)
-else()
-    if (NOT TARGET handlegraph_objs)
-        find_package(libhandlegraph)
-    endif()
 endif()
 if (${libhandlegraph_FOUND})
     message("Using installed libhandlegraph")
@@ -332,8 +331,7 @@ endif()
 #set(CMAKE_BUILD_TYPE Release)
 set(CMAKE_BUILD_TYPE Debug)
 
-# The library's sources, which each library target compiles separately, so
-# that the static library can be position-dependent code.
+# Make a list of all the source files
 set(bdsg_SOURCES
   ${bdsg_DIR}/src/eades_algorithm.cpp
   ${bdsg_DIR}/src/hash_graph.cpp
@@ -360,7 +358,7 @@ set(bdsg_INCLUDES
 )
 # Note that binder_INCLUDE will be empty if Binder isn't in use.
 
-# Targets we depend on that are real library targets that we can install.
+# Targets we depend on that are real library targets.
 set(bdsg_TARGET_DEPS
   ${bdsg_DEPENDENCY_TARGETS}
   PkgConfig::Jansson
@@ -392,12 +390,10 @@ if (BUILD_SHARED_LIBRARY)
     endif()
     # Make sure we can find our dependency libraries after installation, if we aren't installing into the system search path
     set_target_properties(libbdsg PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
+    target_link_libraries(libbdsg PUBLIC ${bdsg_LIBS})
+    # Remember to bring along the includes.
     # Since we have a directory structure of headers, we can't just associate the
     # individual header files as PUBLIC_HEADERS and PRIVATE_HEADERS on the target.
-
-    target_link_libraries(libbdsg PUBLIC ${bdsg_LIBS})
-
-    # Remember to bring along the includes
     target_include_directories(libbdsg PUBLIC ${bdsg_INCLUDES})
 
     if (BUILD_PYTHON_BINDINGS)
@@ -429,7 +425,7 @@ install(TARGETS ${bdsg_LIBRARY_TARGETS}
 # Install headers separately. See <https://stackoverflow.com/a/54285948>
 install(DIRECTORY ${bdsg_DIR}/include/bdsg
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
-if (NOT USE_INSTALLED_DEPENDENCIES_ONLY)
+if (USE_BUNDLED_DEPENDENCIES)
     # Install headers from all dependencies. Make sure to use a trailing slash to
     # dump all contents rather than the directory. Don't install Binder's includes
     # since we don't need headers for the Python module.
