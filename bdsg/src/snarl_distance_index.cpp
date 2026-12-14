@@ -1849,18 +1849,30 @@ tuple<nid_t, bool, bool> SnarlDistanceIndex::into_which_snarl(const nid_t& id, c
 
 
 pair<net_handle_t, bool> SnarlDistanceIndex::lowest_common_ancestor(const net_handle_t& net1, const net_handle_t& net2) const {
-    net_handle_t parent1 = net1;
-    net_handle_t parent2 = net2;
-
-    std::unordered_set<net_handle_t> net1_ancestors;
-    while (!is_root(parent1)){
-        net1_ancestors.insert(canonical(parent1));
-        parent1 = get_parent(parent1);
+    // Count the steps from each handle up to the root.
+    size_t height1 = 0;
+    for (net_handle_t ancestor = net1; !is_root(ancestor); ancestor = get_parent(ancestor)) {
+        height1++;
+    }
+    size_t height2 = 0;
+    for (net_handle_t ancestor = net2; !is_root(ancestor); ancestor = get_parent(ancestor)) {
+        height2++;
     }
 
-    while (net1_ancestors.count(canonical(parent2)) == 0 && !is_root(parent2)){
-        //Go up until the parent2 matches something in the ancestors of net1
-        //This loop will end because everything is in the same root eventually
+    // A common ancestor is the same number of steps below the root from
+    // either handle. So lift the handle that is further down until both are
+    // as far from the root, then lift both together until they meet. If they
+    // do not meet below the root, each ends at the root above it.
+    net_handle_t parent1 = net1;
+    net_handle_t parent2 = net2;
+    for (; height1 > height2; height1--) {
+        parent1 = get_parent(parent1);
+    }
+    for (; height2 > height1; height2--) {
+        parent2 = get_parent(parent2);
+    }
+    for (; height2 > 0 && canonical(parent1) != canonical(parent2); height2--) {
+        parent1 = get_parent(parent1);
         parent2 = get_parent(parent2);
     }
 
