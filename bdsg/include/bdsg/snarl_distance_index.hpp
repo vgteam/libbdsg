@@ -253,6 +253,10 @@ public:
     ///The last value of the two nodes should match (in the absolute value at least). It will be the common ancestor node and the distances will be the distance to the 
     ///start/end of the other node with the same meaning for the sign of the distance.
     ///The hints will go up to the lowest common ancestor needed for finding the shortest distance, which may or may not be the LCA or the root.
+    ///
+    ///Without a traceback, the query stops climbing the snarl tree once no higher ancestor can give a smaller distance,
+    ///or once only the root is left and the root connects the current ancestor to nothing, itself included.
+    ///A query that records a traceback does not stop early: it always climbs to the root.
     size_t minimum_distance(const handlegraph::nid_t id1, const bool rev1, const size_t offset1, const handlegraph::nid_t id2, 
                             const bool rev2, const size_t offset2, bool unoriented_distance = false, const HandleGraph* graph=nullptr, 
                             pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback=nullptr) const ;
