@@ -2028,11 +2028,11 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
             //If we're keeping track of the traceback, then remember the distance to the start/end of the parent
 
             if (start_start_sum != UNREACHABLE &&
-                start_start_sum < distance_start_end ) {
+                start_start_sum < start_end_sum ) {
                 //If the distance to the start of the parent comes form the start of the node
                 size_t distance_start_start = start_start_sum - dist_start;
                 std::get<1>(*current_traceback) = distance_start_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_start_start; 
-            } else if (sum(distance_start_end , distance_end) != UNREACHABLE) {
+            } else if (start_end_sum != UNREACHABLE) {
                 //If the distance to the start of the parent comes from the end of the node
                 size_t distance_start_end = start_end_sum - dist_start;
                 std::get<1>(*current_traceback) = distance_start_end; 

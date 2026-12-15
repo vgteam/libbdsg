@@ -564,7 +564,7 @@ protected:
 
     /// Shorter name for our unreachable sentinel value.
     // TODO: Make this public and have users check against this instead?
-    constexpr size_t UNREACHABLE = std::numeric_limits<size_t>::max();
+    static constexpr size_t UNREACHABLE = std::numeric_limits<size_t>::max();
 
     ///Internal implementation for for_each_child.
     ///
