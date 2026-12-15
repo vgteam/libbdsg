@@ -2272,11 +2272,10 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
                 // So don't bother updating the distances to the ends of the
                 // current common ancestor.
                 //
-                // TODO: Why do we think it won't be slow to do these
-                // distance-in-root queries? If any is reachable, we're going
-                // to have to do them again, and we don't get any
-                // short-circuiting based on the distances to the ends which we
-                // haven't updated yet. Somebody Should measure empirically. 
+                // Usually root snarls are pretty simple and the chains in them
+                // are nice easy top-level chains, so the distance_in_parent
+                // queries beat the update_distances calls (at least on
+                // simulated reads).
                 break;
             }
             //Update the distances to reach the ends of the common ancestor
