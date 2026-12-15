@@ -1849,33 +1849,50 @@ tuple<nid_t, bool, bool> SnarlDistanceIndex::into_which_snarl(const nid_t& id, c
 
 
 pair<net_handle_t, bool> SnarlDistanceIndex::lowest_common_ancestor(const net_handle_t& net1, const net_handle_t& net2) const {
-    // Count the steps from each handle up to the root.
-    size_t height1 = 0;
+    // We'd like to make a set of ancestors and do membership checks, but
+    // allocation is slow and this is O(tree depth) in the worst case anyway.
+    // Robot oracles believe just doing the full scan up both sides and then
+    // repeating the part up to the ancestor to be faster.
+
+    // Count the steps from each handle up to the root to get depth of each branch.
+    size_t depth1 = 0;
     for (net_handle_t ancestor = net1; !is_root(ancestor); ancestor = get_parent(ancestor)) {
-        height1++;
+        depth1++;
     }
-    size_t height2 = 0;
+    size_t depth2 = 0;
     for (net_handle_t ancestor = net2; !is_root(ancestor); ancestor = get_parent(ancestor)) {
-        height2++;
+        depth2++;
     }
 
-    // A common ancestor is the same number of steps below the root from
-    // either handle. So lift the handle that is further down until both are
-    // as far from the root, then lift both together until they meet. If they
-    // do not meet below the root, each ends at the root above it.
+    // Start the scans again.
     net_handle_t parent1 = net1;
     net_handle_t parent2 = net2;
-    for (; height1 > height2; height1--) {
+    // Now parent1 is at depth1 and parent2 is at depth2
+
+    // The rest of this works based on the idea that a common ancestor is
+    // always same number of steps below the root on either branch.
+    
+    // Walk up the deeper branch until we're at the same depth from the root on
+    // both sides.
+    while (depth1 > depth2) {
         parent1 = get_parent(parent1);
+        depth1--;
     }
-    for (; height2 > height1; height2--) {
+    while (depth2 > depth1) {
         parent2 = get_parent(parent2);
-    }
-    for (; height2 > 0 && canonical(parent1) != canonical(parent2); height2--) {
-        parent1 = get_parent(parent1);
-        parent2 = get_parent(parent2);
+        depth2--;
     }
 
+    // Now it's possible we're at a common ancestor, but we still might not be,
+    // so keep going up both branches until we find one.
+    // Keep using depth2 to keep count and throw away depth1.
+    while (depth2 > 0 && canonical(parent1) != canonical(parent2)) {
+        parent1 = get_parent(parent1);
+        parent2 = get_parent(parent2);
+        depth2--;
+    }
+
+    // Now we're at a shared ancestor or at two different roots.
     bool is_connected = true;
     if (is_root(parent2) && is_root(parent1)){
         size_t parent_record_offset1 = SnarlTreeRecord(parent1, &snarl_tree_records).get_parent_record_offset();
