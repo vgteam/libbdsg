@@ -203,8 +203,8 @@ bool SnarlDistanceIndex::is_dag(const net_handle_t& snarl) const {
             net_handle_t snarl_end = get_bound(snarl, true, true);
 
             //If there are loops on the bounds, then this is not a dag
-            if (distance_in_parent(snarl, snarl_start, snarl_start) != std::numeric_limits<size_t>::max() ||
-                distance_in_parent(snarl, snarl_end, snarl_end) != std::numeric_limits<size_t>::max()){
+            if (distance_in_parent(snarl, snarl_start, snarl_start) != UNREACHABLE ||
+                distance_in_parent(snarl, snarl_end, snarl_end) != UNREACHABLE){
                 return false;
             }
         }
@@ -213,9 +213,9 @@ bool SnarlDistanceIndex::is_dag(const net_handle_t& snarl) const {
         //This returns false if it stopped early - if the iterator returned false - if it had non-dag edges
         return for_each_child(snarl, [&] (const net_handle_t& child) {
             //Check if there are any self-loops on the child
-            if (distance_in_parent(snarl, child, child) != std::numeric_limits<size_t>::max() ||
-                distance_in_parent(snarl, child, flip(child)) != std::numeric_limits<size_t>::max() ||
-                distance_in_parent(snarl, flip(child), child) != std::numeric_limits<size_t>::max()){
+            if (distance_in_parent(snarl, child, child) != UNREACHABLE ||
+                distance_in_parent(snarl, child, flip(child)) != UNREACHABLE ||
+                distance_in_parent(snarl, flip(child), child) != UNREACHABLE){
 
                 //If there are self-loops
                 return false;
@@ -1147,7 +1147,7 @@ size_t SnarlDistanceIndex::distance_in_parent(const net_handle_t& parent,
 #ifdef debug_distances
             cerr << "=>The children are in different root components" << endl;
 #endif
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         } else {
             record_t root_record_type = get_record_type(snarl_tree_records->at(parent_record_offset1));
             if (root_record_type != DISTANCED_ROOT_SNARL && root_record_type != OVERSIZED_ROOT_SNARL) {
@@ -1158,9 +1158,9 @@ size_t SnarlDistanceIndex::distance_in_parent(const net_handle_t& parent,
                 if (get_record_offset(child1) == get_record_offset(child2)) {
                     //If they are the same child of the root but not in a snarl, then check the external connectivity
                     if (child_ends_at_start1 && child_ends_at_start2) {
-                        return has_external_connectivity(child1, START, START) ? 0 : std::numeric_limits<size_t>::max();
+                        return has_external_connectivity(child1, START, START) ? 0 : UNREACHABLE;
                     } else if (!child_ends_at_start1 && !child_ends_at_start2) {
-                        return has_external_connectivity(child1, END, END) ? 0 : std::numeric_limits<size_t>::max();
+                        return has_external_connectivity(child1, END, END) ? 0 : UNREACHABLE;
                     } else if ((child_ends_at_start1 && !child_ends_at_start2) ||
                                 (!child_ends_at_start1 && child_ends_at_start2)) {
                         if (has_external_connectivity(child1, START, END)) {
@@ -1172,7 +1172,7 @@ size_t SnarlDistanceIndex::distance_in_parent(const net_handle_t& parent,
                         }
                     }
                 }
-                return std::numeric_limits<size_t>::max();
+                return UNREACHABLE;
             } else if (root_record_type == OVERSIZED_ROOT_SNARL) {
 #ifdef debug_distances
                 cerr << "=>They are in an oversized root snarl, performing HHL query" << endl;
@@ -1211,7 +1211,7 @@ size_t SnarlDistanceIndex::distance_in_parent(const net_handle_t& parent,
 #ifdef debug_distances
         std::cerr << "=>They are not reachable because this \"chain\" is really a node or snarl" << std::endl;
 #endif
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         }
         ChainRecord chain_record(parent, &snarl_tree_records);
 #ifdef debug_distances
@@ -1343,9 +1343,9 @@ size_t SnarlDistanceIndex::distance_in_parent(const net_handle_t& parent,
             (is_sentinel(child2) && starts_at(child2) == ends_at(child2)) ) {
             //If this is a sentinel pointing out of the snarl
 #ifdef debug_distances
-            cerr << "            => " << std::numeric_limits<size_t>::max() << endl;
+            cerr << "            => " << UNREACHABLE << endl;
 #endif
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         }
 
 #ifdef debug_distances
@@ -1579,7 +1579,7 @@ size_t SnarlDistanceIndex::max_distance_in_parent(const net_handle_t& parent,
 
         if (get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == NODE_HANDLE ||
             get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == SNARL_HANDLE) {
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         }
         ChainRecord chain_record(parent, &snarl_tree_records);
 #ifdef debug_distances
@@ -1728,7 +1728,7 @@ size_t SnarlDistanceIndex::distance_to_parent_bound(const net_handle_t& parent, 
             //Or the child is traversed forwards and we're going to the end
             return 0;
         } else {
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         } 
     } else if (parent_is_snarl) {
         if (is_simple_snarl(parent)) {
@@ -1739,7 +1739,7 @@ size_t SnarlDistanceIndex::distance_to_parent_bound(const net_handle_t& parent, 
                     //then the distances to the start will be 0
                     return 0;
                 } else {
-                    return std::numeric_limits<size_t>::max();
+                    return UNREACHABLE;
                 }
             } else {
                 //to end of snarl
@@ -1748,7 +1748,7 @@ size_t SnarlDistanceIndex::distance_to_parent_bound(const net_handle_t& parent, 
                     //or the child is going forwards and it isn't reversed in the parent
                     return 0;
                 } else {
-                    return std::numeric_limits<size_t>::max();
+                    return UNREACHABLE;
                 }
             }
         } else {
@@ -1946,20 +1946,20 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
                 // If we're keeping track of the traceback, then remember the distance to the start/end of the parent.
                 // Make sure to only set traceback cells when the path actually was found.
                 if (is_reversed_in_parent(net)) {
-                    if (dist_start != std::numeric_limits<size_t>::max()) {
+                    if (dist_start != UNREACHABLE) {
                         // Got to parent start from child's end
                         std::get<1>(*current_traceback) = 0;
                     }
-                    if (dist_end != std::numeric_limits<size_t>::max()) {
+                    if (dist_end != UNREACHABLE) {
                         // Got to parent start from child's start
                         std::get<2>(*current_traceback) = std::numeric_limits<int32_t>::min();
                     }
                 } else {
-                    if (dist_start != std::numeric_limits<size_t>::max()) {
+                    if (dist_start != UNREACHABLE) {
                         // Got to parent's start from child's start
                         std::get<1>(*current_traceback) = std::numeric_limits<int32_t>::min();
                     }
-                    if (dist_end != std::numeric_limits<size_t>::max()) {
+                    if (dist_end != UNREACHABLE) {
                         // Got to parent's end from child's end
                         std::get<2>(*current_traceback) = 0;
                     }
@@ -1977,22 +1977,24 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         size_t start_length = is_chain(parent) ? node_length(start_bound) : 0;
         size_t end_length = is_chain(parent) ? node_length(end_bound) : 0;
 
-        //Get the distances from the bounds of the parent to the node we're looking at.
-        //Each is only ever added to the distance from the position to one end
-        //of the child, so where that distance is infinite we skip the query
-        //and leave the distance infinite.
-        constexpr size_t unreachable = std::numeric_limits<size_t>::max();
-        size_t distance_start_start = dist_start == unreachable ? unreachable : start_bound == net ? 0 
-                : sum(start_length, distance_in_parent(parent, start_bound, flip(net), graph));
-        size_t distance_start_end = dist_end == unreachable ? unreachable : start_bound == flip(net) ? 0 
-                : sum(start_length, distance_in_parent(parent, start_bound, net, graph));
-        size_t distance_end_start = dist_start == unreachable ? unreachable : end_bound == net ? 0 
-                : sum(end_length, distance_in_parent(parent, end_bound, flip(net), graph));
-        size_t distance_end_end = dist_end == unreachable ? unreachable : end_bound == flip(net) ? 0 
-                : sum(end_length, distance_in_parent(parent, end_bound, net, graph));
+        // Get the distances from the bounds of the parent to the node we're looking at, added into dist_start and dist_end.
+        // Only bother doing the queries when the thing we're going to add to isn't already unreachable.
+        //
+        // We compute the totals we need, and then back-calculate the pieces we
+        // need for the traceback if doing the traceback.
+        #define LIBBDSG_LAZY_SUM2(fast, slow) ((fast) == UNREACHABLE ? UNREACHABLE : sum((fast), (slow)))
+        size_t start_start_sum = LIBBDSG_LAZY_SUM2(dist_start, start_bound == net ? 0 :
+            sum(start_length, distance_in_parent(parent, start_bound, flip(net), graph)));
 
-        size_t distance_start = dist_start;
-        size_t distance_end = dist_end; 
+        size_t start_end_sum = LIBBDSG_LAZY_SUM2(dist_end, start_bound == net ? 0 :
+            sum(start_length, distance_in_parent(parent, start_bound, net, graph)));
+        
+        size_t end_start_sum = LIBBDSG_LAZY_SUM2(dist_start, end_bound == net ? 0 :
+            sum(end_length, distance_in_parent(parent, end_bound, flip(net), graph)));
+        
+        size_t end_end_sum = LIBBDSG_LAZY_SUM2(dist_end, end_bound == flip(net) ? 0 :
+            sum(end_length, distance_in_parent(parent, end_bound, net, graph)));
+        #undef LIBBDSG_LAZY_SUM2
 
         if (distance_traceback != nullptr) {
             //Add an entry for this node
@@ -2008,31 +2010,32 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
 
             //If we're keeping track of the traceback, then remember the distance to the start/end of the parent
 
-            if (sum(distance_start_start, distance_start) != std::numeric_limits<size_t>::max() &&
-                sum(distance_start_start, distance_start) < sum(distance_start_end , distance_end) ) {
+            if (start_start_sum != UNREACHABLE &&
+                start_start_sum < distance_start_end ) {
                 //If the distance to the start of the parent comes form the start of the node
+                size_t distance_start_start = start_start_sum - dist_start;
                 std::get<1>(*current_traceback) = distance_start_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_start_start; 
-            } else if (sum(distance_start_end , distance_end) != std::numeric_limits<size_t>::max()) {
+            } else if (sum(distance_start_end , distance_end) != UNREACHABLE) {
                 //If the distance to the start of the parent comes from the end of the node
+                size_t distance_start_end = start_end_sum - dist_start;
                 std::get<1>(*current_traceback) = distance_start_end; 
                 
             }
 
-            if (sum(distance_end_start , distance_start) != std::numeric_limits<size_t>::max() &&
-                sum(distance_end_start , distance_start) < sum(distance_end_end , distance_end)) {
+            if (end_start_sum != UNREACHABLE &&
+                end_start_sum < end_end_sum) {
                 //If the distance to the end of the parent comes from the distance to the start of the node
+                size_t distance_end_start = end_start_sum - dist_start;
                 std::get<2>(*current_traceback) = distance_end_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_end_start;
-            } else if (sum(distance_end_end , distance_end) != std::numeric_limits<size_t>::max()) {
+            } else if (end_end_sum != UNREACHABLE) {
                 //If the distance to the end of the parent comes from the distance to the end of the node
+                size_t distance_end_end = end_end_sum - dist_end;
                 std::get<2>(*current_traceback) = distance_end_end;
             }
         }
 
-
-        dist_start = std::min( sum(distance_start_start, distance_start), 
-                                    sum(distance_start_end , distance_end));
-        dist_end = std::min(sum(distance_end_start , distance_start), 
-                            sum(distance_end_end , distance_end));
+        dist_start = std::min(start_start_sum, start_end_sum);
+        dist_end = std::min(end_start_sum, end_end_sum);
 #ifdef debug_distances
         cerr << "        ...new distances to start and end: " << dist_start << " " << dist_end << endl;
 #endif
@@ -2050,7 +2053,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
 #ifdef debug_distances
         cerr << "These are in different connected components" << endl;
 #endif
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 
     //The lowest common ancestor of the two positions
@@ -2068,14 +2071,14 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
     if (!unoriented_distance) {
         //If we care about the oriented distance, one of the distances will be infinite
         if (rev1) {
-            distance_to_end1 = std::numeric_limits<size_t>::max();
+            distance_to_end1 = UNREACHABLE;
         } else {
-            distance_to_start1 = std::numeric_limits<size_t>::max();
+            distance_to_start1 = UNREACHABLE;
         }
         if (rev2) {
-            distance_to_start2 = std::numeric_limits<size_t>::max();
+            distance_to_start2 = UNREACHABLE;
         } else {
-            distance_to_end2 = std::numeric_limits<size_t>::max();
+            distance_to_end2 = UNREACHABLE;
         }
     }
 
@@ -2083,11 +2086,11 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         cerr << "Starting with distances " << distance_to_start1 << " " << distance_to_end1 << " and " << distance_to_start2 << " " << distance_to_end2 << endl;
 #endif
 
-    size_t minimum_distance = std::numeric_limits<size_t>::max();
+    size_t minimum_distance = UNREACHABLE;
 
     //Remember which common ancestor the minimum distance actually comes from
     //tuple of <the ancestor, distance between the children, connectivity between the two children
-    tuple<net_handle_t, size_t, connectivity_t> common_ancestor_connectivity (get_root(), std::numeric_limits<size_t>::max(), START_END); 
+    tuple<net_handle_t, size_t, connectivity_t> common_ancestor_connectivity (get_root(), UNREACHABLE, START_END); 
 
 
     /*
@@ -2097,7 +2100,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
  
     if (start_end_traversal_of(net1) == start_end_traversal_of(net2)){
         if (sum(distance_to_end1 , distance_to_start2) > node_length(net1) && 
-            sum(distance_to_end1 , distance_to_start2) != std::numeric_limits<size_t>::max()) {
+            sum(distance_to_end1 , distance_to_start2) != UNREACHABLE) {
             //If the positions are on the same node and are pointing towards each other, then
             //check the distance between them in the node
             minimum_distance = minus(sum(distance_to_end1 , distance_to_start2), node_length(net1));
@@ -2107,7 +2110,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
             }
         }
         if (sum(distance_to_start1 , distance_to_end2) > node_length(net1) && 
-            sum(distance_to_start1 , distance_to_end2) != std::numeric_limits<size_t>::max()) {
+            sum(distance_to_start1 , distance_to_end2) != UNREACHABLE) {
             minimum_distance = std::min(minus(sum(distance_to_start1 , distance_to_end2), node_length(net1)), minimum_distance);
             if (distance_traceback != nullptr && minimum_distance < std::get<1>(common_ancestor_connectivity)) {
                 //If we're recording the traceback, remember the common node as the common ancestor
@@ -2117,11 +2120,11 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         if (distance_traceback != nullptr) {
             //If we're recording the traceback, add the nodes
             distance_traceback->first.emplace_back(net1, 
-                                                   distance_to_start1 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_start1, 
-                                                   distance_to_end1 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_end1);
+                                                   distance_to_start1 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_start1, 
+                                                   distance_to_end1 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_end1);
             distance_traceback->second.emplace_back(net2, 
-                                                   distance_to_start2 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_start2, 
-                                                   distance_to_end2 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_end2);        
+                                                   distance_to_start2 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_start2, 
+                                                   distance_to_end2 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_end2);        
         }
         common_ancestor = start_end_traversal_of(get_parent(net1));
     } else {
@@ -2133,11 +2136,11 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         if (distance_traceback != nullptr) {
             //Start the traceback with the nodes themselves and their offsets
             distance_traceback->first.emplace_back(net1, 
-                                                   distance_to_start1 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_start1, 
-                                                   distance_to_end1 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_end1);
+                                                   distance_to_start1 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_start1, 
+                                                   distance_to_end1 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_end1);
             distance_traceback->second.emplace_back(net2, 
-                                                   distance_to_start2 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_start2, 
-                                                   distance_to_end2 == std::numeric_limits<size_t>::max() ? std::numeric_limits<int32_t>::max() : distance_to_end2);        
+                                                   distance_to_start2 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_start2, 
+                                                   distance_to_end2 == UNREACHABLE ? std::numeric_limits<int32_t>::max() : distance_to_end2);        
         }
         while (start_end_traversal_of(get_parent(net1)) != common_ancestor && !is_root(get_parent(net1))) {
             net_handle_t parent = start_end_traversal_of(get_parent(net1));
@@ -2172,16 +2175,12 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
     while (!is_root(net1)){
         if (minimum_distance <= sum(std::min(distance_to_start1, distance_to_end1),
                                     std::min(distance_to_start2, distance_to_end2))) {
-            // No distance this ancestor or a higher one can add is smaller
-            // than the minimum distance found. Each such distance is a
-            // distance in the ancestor plus, for each position, its distance
-            // to one end of its child. Going up a level never makes the
-            // smaller of a position's two end distances smaller:
-            // update_distances() leaves them, swaps them, or replaces each
-            // with a minimum of sums that each contain one of them. So every
-            // distance from here up is at least the sum of the two smaller
-            // end distances now. A traceback lists every ancestor, so a
-            // query that wants one climbs to the root.
+            // We already know a distance that is as short as any distance we
+            // could get through any connectivity at this level or higher,
+            // because even if things were directly connected, the distance
+            // needed to get out to the ends is just too long.
+            //
+            // So stop walking up the tree.
             break;
         }
 #ifdef debug_distances
@@ -2190,61 +2189,64 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
             cerr << "                     child 2 (" << net_handle_as_string(net2) << "): " << distance_to_start2 << " " <<  distance_to_end2 << endl;
 #endif
 
-        //Find the minimum distance between the two children (net1 and net2).
-        //Since distance_in_parent() takes traversals that point toward each
-        //other, and not in the same direction along the connecting path,
-        //distance_end_start (the "normal" forward/forward case) has to flip
-        //net2 to point back towards net1, and the others behave similarly.
-        //Each is only ever added to the distances from the positions to the
-        //ends of the children it joins, so where one of those is infinite we
-        //skip the query and leave the distance infinite.
-        constexpr size_t unreachable = std::numeric_limits<size_t>::max();
-        size_t distance_start_start = distance_to_start1 == unreachable || distance_to_start2 == unreachable ? unreachable
-            : distance_in_parent(common_ancestor, flip(net1), flip(net2), graph);
-        size_t distance_start_end = distance_to_start1 == unreachable || distance_to_end2 == unreachable ? unreachable
-            : distance_in_parent(common_ancestor, flip(net1), net2, graph);
-        size_t distance_end_start = distance_to_end1 == unreachable || distance_to_start2 == unreachable ? unreachable
-            : distance_in_parent(common_ancestor, net1, flip(net2), graph);
-        size_t distance_end_end = distance_to_end1 == unreachable || distance_to_end2 == unreachable ? unreachable
-            : distance_in_parent(common_ancestor, net1, net2, graph);
+        // Find the minimum distance between the two children (net1 and net2).
+        // Since distance_in_parent() takes traversals that point toward each
+        // other, and not in the same direction along the connecting path,
+        // distance_end_start (the "normal" forward/forward case) has to flip
+        // net2 to point back towards net1, and the others behave similarly.
+        //
+        // Only bother doing the queries when the things we're going to add aren't unreachable.
+        //
+        // We compute the totals we need, and then back-calculate the pieces we
+        // need for the traceback if doing the traceback.
+        #define LIBBDSG_LAZY_SUM3(fast1, fast2, slow) ((fast1) == UNREACHABLE || (fast2) == UNREACHABLE ? UNREACHABLE : sum(sum(fast1, fast2), slow))
+        size_t start_start_sum = LIBBDSG_LAZY_SUM3(distance_to_start1, distance_to_start2, distance_in_parent(common_ancestor, flip(net1), flip(net2), graph));
+        size_t start_end_sum = LIBBDSG_LAZY_SUM3(distance_to_start1, distance_to_end2, distance_in_parent(common_ancestor, flip(net1), net2, graph));
+        size_t end_start_sum = LIBBDSG_LAZY_SUM3(distance_to_end1, distance_to_start2, distance_in_parent(common_ancestor, net1, flip(net2), graph));
+        size_t end_end_sum = LIBBDSG_LAZY_SUM3(distance_to_end1, distance_to_end2, distance_in_parent(common_ancestor, net1, net2, graph));
+        #undef LIBBDSG_LAZY_SUM3
 
         size_t old_minimum = minimum_distance;
 
         //And add those to the distances we've found to get the minimum distance between the positions
         minimum_distance = std::min(minimum_distance, 
-                           std::min(sum(sum(distance_start_start , distance_to_start1), distance_to_start2),
-                           std::min(sum(sum(distance_start_end , distance_to_start1), distance_to_end2),
-                           std::min(sum(sum(distance_end_start , distance_to_end1), distance_to_start2),
-                                    sum(sum(distance_end_end , distance_to_end1), distance_to_end2)))));
+                           std::min(start_start_sum,
+                           std::min(start_end_sum,
+                           std::min(end_start_sum,
+                                    end_end_sum))));
 
-        if (distance_traceback != nullptr && minimum_distance != std::numeric_limits<size_t>::max()
+        if (distance_traceback != nullptr && minimum_distance != UNREACHABLE
             && minimum_distance != old_minimum) {
             //If we want to do traceback and the distance was updated here
 
-            if (minimum_distance == sum(sum(distance_start_start , distance_to_start1), distance_to_start2)) {
+            if (minimum_distance == start_start_sum) {
                 //If the distance was the start of 1 to the start of 2
+                size_t distance_start_start = start_start_sum - distance_to_start1 - distance_to_start2;
                 common_ancestor_connectivity = std::make_tuple(common_ancestor, distance_start_start, START_START);
-            } else if (minimum_distance == sum(sum(distance_start_end , distance_to_start1), distance_to_end2)) {
+            } else if (minimum_distance == start_end_sum) {
+                size_t distance_start_end = start_end_sum - distance_to_start1 - distance_to_end2;
                 common_ancestor_connectivity = std::make_tuple(common_ancestor, distance_start_end, START_END);
-            } else if (minimum_distance == sum(sum(distance_end_start , distance_to_end1), distance_to_start2)) {
+            } else if (minimum_distance == end_start_sum) {
+                size_t distance_end_start = end_start_sum - distance_to_end1 - distance_to_start2;
                 common_ancestor_connectivity = std::make_tuple(common_ancestor, distance_end_start, END_START);
             } else {
-                assert(minimum_distance == sum(sum(distance_end_end , distance_to_end1), distance_to_end2));
+                assert(minimum_distance == end_end_sum);
+                size_t distance_end_end = end_end_sum - distance_to_end1 - distance_to_end2;
                 common_ancestor_connectivity = std::make_tuple(common_ancestor, distance_end_end, END_END);
             } 
         }
 
 #ifdef debug_distances
-            cerr << "    Found distances between nodes: " << distance_start_start << " " << distance_start_end << " " << distance_end_start << " " << distance_end_end << endl;
+            cerr << "    Found total distances: " << start_start_sum << " " << start_end_sum << " " << end_start_sum << " " << end_end_sum << endl;
             cerr << "  best distance is " << minimum_distance << endl;
 #endif
         if (!is_root(common_ancestor)) {
             net_handle_t next_ancestor = start_end_traversal_of(get_parent(common_ancestor));
             if (is_root(next_ancestor) &&
-                distance_in_parent(next_ancestor, flip(common_ancestor), flip(common_ancestor), graph) == std::numeric_limits<size_t>::max() &&
-                distance_in_parent(next_ancestor, flip(common_ancestor), common_ancestor, graph) == std::numeric_limits<size_t>::max() &&
-                distance_in_parent(next_ancestor, common_ancestor, flip(common_ancestor), graph) == std::numeric_limits<size_t>::max() &&
-                distance_in_parent(next_ancestor, common_ancestor, common_ancestor, graph) == std::numeric_limits<size_t>::max()) {
+                distance_in_parent(next_ancestor, flip(common_ancestor), flip(common_ancestor), graph) == UNREACHABLE &&
+                distance_in_parent(next_ancestor, flip(common_ancestor), common_ancestor, graph) == UNREACHABLE &&
+                distance_in_parent(next_ancestor, common_ancestor, flip(common_ancestor), graph) == UNREACHABLE &&
+                distance_in_parent(next_ancestor, common_ancestor, common_ancestor, graph) == UNREACHABLE) {
                 // The root is the only ancestor left, and no walk in
                 // the root leaves this child and comes back to it. So
                 // the root adds no walk between the positions, and the
@@ -2287,7 +2289,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
 
     if (distance_traceback != nullptr) {
         //If we care about the traceback, then traceback and remove values that aren't used
-        if (minimum_distance == std::numeric_limits<size_t>::max()) {
+        if (minimum_distance == UNREACHABLE) {
             //If there was no minimum distance, clear the traceback
             distance_traceback->first.clear();
             distance_traceback->second.clear();
@@ -2371,7 +2373,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
     }
 
     //minimum distance currently includes both positions
-    return minimum_distance == std::numeric_limits<size_t>::max() ? std::numeric_limits<size_t>::max() : minimum_distance-1;
+    return minimum_distance == UNREACHABLE ? UNREACHABLE : minimum_distance-1;
 
 
 
@@ -2466,7 +2468,7 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
 #ifdef debug_distances
         cerr << "These are in different connected components" << endl;
 #endif
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 
     //The lowest common ancestor of the two positions
@@ -2484,14 +2486,14 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
     if (!unoriented_distance) {
         //If we care about the oriented distance, one of the distances will be infinite
         if (rev1) {
-            distance_to_end1 = std::numeric_limits<size_t>::max();
+            distance_to_end1 = UNREACHABLE;
         } else {
-            distance_to_start1 = std::numeric_limits<size_t>::max();
+            distance_to_start1 = UNREACHABLE;
         }
         if (rev2) {
-            distance_to_start2 = std::numeric_limits<size_t>::max();
+            distance_to_start2 = UNREACHABLE;
         } else {
-            distance_to_end2 = std::numeric_limits<size_t>::max();
+            distance_to_end2 = UNREACHABLE;
         }
     }
 
@@ -2499,11 +2501,11 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
         cerr << "Starting with distances " << distance_to_start1 << " " << distance_to_end1 << " and " << distance_to_start2 << " " << distance_to_end2 << endl;
 #endif
 
-    size_t maximum_distance = std::numeric_limits<size_t>::max();
+    size_t maximum_distance = UNREACHABLE;
 
     //Remember which common ancestor the maximum distance actually comes from
     //tuple of <the ancestor, distance between the children, connectivity between the two children
-    tuple<net_handle_t, size_t, connectivity_t> common_ancestor_connectivity (get_root(), std::numeric_limits<size_t>::max(), START_END); 
+    tuple<net_handle_t, size_t, connectivity_t> common_ancestor_connectivity (get_root(), UNREACHABLE, START_END); 
 
 
     /*
@@ -2513,16 +2515,16 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
  
     if (start_end_traversal_of(net1) == start_end_traversal_of(net2)){
         if (sum(distance_to_end1 , distance_to_start2) > node_length(net1) && 
-            sum(distance_to_end1 , distance_to_start2) != std::numeric_limits<size_t>::max()) {
+            sum(distance_to_end1 , distance_to_start2) != UNREACHABLE) {
             //If the positions are on the same node and are pointing towards each other, then
             //check the distance between them in the node
             maximum_distance = minus(sum(distance_to_end1 , distance_to_start2), node_length(net1));
         }
         if (sum(distance_to_start1 , distance_to_end2) > node_length(net1) && 
-            sum(distance_to_start1 , distance_to_end2) != std::numeric_limits<size_t>::max()) {
+            sum(distance_to_start1 , distance_to_end2) != UNREACHABLE) {
             size_t new_max = minus(sum(distance_to_start1 , distance_to_end2), node_length(net1));
-            if (new_max != std::numeric_limits<size_t>::max()) {
-                maximum_distance = maximum_distance == std::numeric_limits<size_t>::max() ? new_max 
+            if (new_max != UNREACHABLE) {
+                maximum_distance = maximum_distance == UNREACHABLE ? new_max 
                                  : std::max(new_max, maximum_distance);
             }
         }
@@ -2621,7 +2623,7 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
 
 
     //maximum distance currently includes both positions
-    return maximum_distance == std::numeric_limits<size_t>::max() ? std::numeric_limits<size_t>::max() : maximum_distance-1;
+    return maximum_distance == UNREACHABLE ? UNREACHABLE : maximum_distance-1;
 
 }
 void SnarlDistanceIndex::for_each_handle_in_shortest_path(const handlegraph::nid_t id1, const bool rev1, const handlegraph::nid_t id2, const bool rev2, 
@@ -2650,7 +2652,7 @@ void SnarlDistanceIndex::for_each_handle_in_shortest_path(const handlegraph::nid
     if (distance_traceback.first.size() == 0 && distance_traceback.second.size() == 0) {
         //If there was no path between them
 #ifdef debug_distance_paths
-        assert(distance == std::numeric_limits<size_t>::max());
+        assert(distance == UNREACHABLE);
 #endif
         return;
     } else if (distance_traceback.first.size() == 1 && distance_traceback.second.size() == 1) {
@@ -3124,7 +3126,7 @@ void SnarlDistanceIndex::for_each_handle_in_shortest_path_in_chain(const net_han
     bool loop_eventually = false;
     net_handle_t loop_after_this = get_root();
     size_t last_loop = is_node(start) ? (go_left ? get_reverse_loop_value(start) : get_forward_loop_value(start))
-                                      : std::numeric_limits<size_t>::max();
+                                      : UNREACHABLE;
 
     bool ordered = is_ordered_in_chain(start, end);
 #ifdef debug_distance_paths
@@ -3287,8 +3289,8 @@ void SnarlDistanceIndex::for_each_handle_in_shortest_path_in_chain(const net_han
             net_handle_t start_in = go_left ? get_bound(next, true, true) : get_bound(next, false, true);
             //If this is a snarl and it must be traversed, then recurse on the snarl
             //If the chain is being traversed backwards, traverse the snarl end->start, otherwise start->end
-            if (loop_asap && last_loop != std::numeric_limits<size_t>::max() &&
-                last_loop == distance_in_parent(next, start_in,start_in, graph, std::numeric_limits<size_t>::max())) {
+            if (loop_asap && last_loop != UNREACHABLE &&
+                last_loop == distance_in_parent(next, start_in,start_in, graph, UNREACHABLE)) {
 #ifdef debug_distance_paths
                 cerr << "This snarl is the best place to loop so loop and then duplicate the last " << to_duplicate.size() << " traversals" << endl;
 #endif
@@ -3350,7 +3352,7 @@ void SnarlDistanceIndex::for_each_handle_in_shortest_path_in_chain(const net_han
                                                       loop_asap ? &to_duplicate : to_duplicate_recursed);
                 distance_to_traverse -= minimum_length(next);
             }
-            last_loop = std::numeric_limits<size_t>::max();
+            last_loop = UNREACHABLE;
         }
         if (!loop_asap && loop_eventually && next == loop_after_this) {
             //If we want to find a loop after the current node/snarl
@@ -3404,7 +3406,7 @@ size_t SnarlDistanceIndex::minimum_length(const net_handle_t& net) const {
             return SimpleSnarlRecord(net, &snarl_tree_records).get_node_length();
         }
     } else if (record_type == MULTICOMPONENT_CHAIN) {
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     } else {
         return SnarlTreeRecord(net, &snarl_tree_records).get_min_length();
     }
@@ -3601,7 +3603,7 @@ size_t SnarlDistanceIndex::get_prefix_sum_value(const net_handle_t& net) const {
         throw runtime_error("error: Trying to get chain values from a net_handle_t that isn't a node in a chain");
     }
     if (!is_chain(get_parent(net)) || is_trivial_chain(get_parent(net))) {
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 #endif
     return TrivialSnarlRecord(get_record_offset(net), &snarl_tree_records).get_prefix_sum(get_node_record_offset(net));
@@ -3613,7 +3615,7 @@ size_t SnarlDistanceIndex::get_max_prefix_sum_value(const net_handle_t& net) con
         throw runtime_error("error: Trying to get chain values from a net_handle_t that isn't a node in a chain");
     }
     if (!is_chain(get_parent(net)) || is_trivial_chain(get_parent(net))) {
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 #endif
     return TrivialSnarlRecord(get_record_offset(net), &snarl_tree_records).get_max_prefix_sum(get_node_record_offset(net));
@@ -3626,7 +3628,7 @@ size_t SnarlDistanceIndex::get_forward_loop_value(const net_handle_t& net) const
         throw runtime_error("error: Trying to get chain values from a net_handle_t that isn't a node in a chain");
     }
     if (!is_chain(get_parent(net)) || is_trivial_chain(get_parent(net))) {
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 #endif
     return TrivialSnarlRecord(get_record_offset(net), &snarl_tree_records).get_forward_loop(get_node_record_offset(net));
@@ -3639,7 +3641,7 @@ size_t SnarlDistanceIndex::get_reverse_loop_value(const net_handle_t& net) const
         throw runtime_error("error: Trying to get chain values from a net_handle_t that isn't a node in a chain");
     }
     if (!is_chain(get_parent(net)) || is_trivial_chain(get_parent(net))) {
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 #endif
     return TrivialSnarlRecord(get_record_offset(net), &snarl_tree_records).get_reverse_loop(get_node_record_offset(net));
@@ -3652,7 +3654,7 @@ size_t SnarlDistanceIndex::get_chain_component(const net_handle_t& net, bool get
         throw runtime_error("error: Trying to get chain values from a net_handle_t that isn't a node in a chain");
     }
     if (!is_chain(get_parent(net)) || is_trivial_chain(get_parent(net))) {
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 #endif
     return TrivialSnarlRecord(get_record_offset(net), &snarl_tree_records).get_chain_component(get_node_record_offset(net), get_end);
@@ -3681,7 +3683,7 @@ size_t SnarlDistanceIndex::SnarlTreeRecord::get_min_length() const {
     } else {
         throw runtime_error("error: trying to access a snarl tree node of the wrong type");
     }
-    return val == 0 ? std::numeric_limits<size_t>::max() : val - 1;
+    return val == 0 ? UNREACHABLE : val - 1;
 };
 
 size_t SnarlDistanceIndex::SnarlTreeRecord::get_max_length() const {
@@ -3707,7 +3709,7 @@ size_t SnarlDistanceIndex::SnarlTreeRecord::get_max_length() const {
         throw runtime_error("error: trying to access a snarl tree node of the wrong type");
     }
 
-    return val == 0 ? std::numeric_limits<size_t>::max() : val - 1;
+    return val == 0 ? UNREACHABLE : val - 1;
 };
 
 size_t SnarlDistanceIndex::SnarlTreeRecord::get_rank_in_parent() const {
@@ -3999,7 +4001,7 @@ void SnarlDistanceIndex::SnarlTreeRecordWriter::set_min_length(size_t length) {
     assert((*records)->at(offset) == 0);
 #endif
 
-    (*records)->at(offset) = (length == std::numeric_limits<size_t>::max() ? 0 : length + 1);
+    (*records)->at(offset) = (length == UNREACHABLE ? 0 : length + 1);
 };
 void SnarlDistanceIndex::SnarlTreeRecordWriter::set_max_length(size_t length) {
     record_t type = get_record_type();
@@ -4030,7 +4032,7 @@ void SnarlDistanceIndex::SnarlTreeRecordWriter::set_max_length(size_t length) {
     assert((*records)->at(offset) == 0);
 #endif
 
-    (*records)->at(offset) = (length == std::numeric_limits<size_t>::max() ? 0 : length + 1);
+    (*records)->at(offset) = (length == UNREACHABLE ? 0 : length + 1);
 };
 
 void SnarlDistanceIndex::SnarlTreeRecordWriter::set_rank_in_parent(size_t rank) {
@@ -4336,14 +4338,14 @@ size_t SnarlDistanceIndex::SnarlRecord::get_distance_start_start() const {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + SNARL_DISTANCE_START_START_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 size_t SnarlDistanceIndex::SnarlRecord::get_distance_end_end() const {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + SNARL_DISTANCE_END_END_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 
 SnarlDistanceIndex::SnarlRecordWriter::SnarlRecordWriter (size_t node_count, bdsg::yomo::UniqueMappedPointer<bdsg::MappedIntVector>* records, record_t type, size_t hhl_size){
@@ -4388,10 +4390,10 @@ SnarlDistanceIndex::SnarlRecordWriter::SnarlRecordWriter(bdsg::yomo::UniqueMappe
 
 
 void SnarlDistanceIndex::SnarlRecordWriter::set_distance_start_start(size_t value) {
-    (*records)->at(record_offset + SNARL_DISTANCE_START_START_OFFSET) = (value == std::numeric_limits<size_t>::max() ? 0 : value + 1);
+    (*records)->at(record_offset + SNARL_DISTANCE_START_START_OFFSET) = (value == UNREACHABLE ? 0 : value + 1);
 }
 void SnarlDistanceIndex::SnarlRecordWriter::set_distance_end_end(size_t value) {
-    (*records)->at(record_offset + SNARL_DISTANCE_END_END_OFFSET) = (value == std::numeric_limits<size_t>::max() ? 0 : value + 1);
+    (*records)->at(record_offset + SNARL_DISTANCE_END_END_OFFSET) = (value == UNREACHABLE ? 0 : value + 1);
 }
 
 
@@ -4470,7 +4472,7 @@ void SnarlDistanceIndex::SnarlRecordWriter::set_distance(size_t rank1, bool righ
 
 #ifdef debug_distance_indexing 
     //This distance hasn't been set yet (or it's equal to what we're setting)
-    assert((get_distance(rank1, right_side1, rank2, right_side2) == std::numeric_limits<size_t>::max() ||
+    assert((get_distance(rank1, right_side1, rank2, right_side2) == UNREACHABLE ||
            get_distance(rank1, right_side1, rank2, right_side2) == distance));
 #endif
     //Don't save internal distances for oversized snarls
@@ -4483,7 +4485,7 @@ void SnarlDistanceIndex::SnarlRecordWriter::set_distance(size_t rank1, bool righ
     assert(distance_vector_offset <= distance_vector_size(get_record_type(), get_node_count())); 
 
     //Value we actually want to save
-    size_t val = distance == std::numeric_limits<size_t>::max() ? 0 : distance+1;
+    size_t val = distance == UNREACHABLE ? 0 : distance+1;
 
     (*records)->at(distance_vector_offset+record_offset+SNARL_RECORD_SIZE) = val;
 }
@@ -4501,7 +4503,7 @@ size_t SnarlDistanceIndex::SnarlRecord::get_distance(size_t rank1, bool right_si
 
     size_t val = (*records)->at(distance_vector_offset+record_offset+SNARL_RECORD_SIZE);
 
-    return  val == 0 ? std::numeric_limits<size_t>::max() : val-1;
+    return  val == 0 ? UNREACHABLE : val-1;
 
 }
 size_t SnarlDistanceIndex::SnarlRecord::get_node_count() const {
@@ -4570,7 +4572,7 @@ SnarlDistanceIndex::SimpleSnarlRecord::SimpleSnarlRecord (size_t pointer, const 
 SnarlDistanceIndex::SimpleSnarlRecord::SimpleSnarlRecord (net_handle_t net, const bdsg::yomo::UniqueMappedPointer<bdsg::MappedIntVector>* tree_records){
     record_offset = get_record_offset(net);
     records = tree_records;
-    node_rank = get_node_record_offset(net) == 1 ? std::numeric_limits<size_t>::max() : get_node_record_offset(net);
+    node_rank = get_node_record_offset(net) == 1 ? UNREACHABLE : get_node_record_offset(net);
     
 #ifdef debug_distance_indexing
     assert (node_rank >=2);
@@ -4635,24 +4637,24 @@ void SnarlDistanceIndex::SimpleSnarlRecordWriter::set_node_count(size_t node_cou
     (*records)->at(record_offset + SIMPLE_SNARL_NODE_COUNT_AND_LENGTHS_OFFSET) = new_value;
 }
 nid_t SnarlDistanceIndex::SimpleSnarlRecord::get_node_id(size_t rank) const {
-    rank = rank == std::numeric_limits<size_t>::max() ? node_rank : rank;
+    rank = rank == UNREACHABLE ? node_rank : rank;
     assert(rank >=2);
-    assert(rank != std::numeric_limits<size_t>::max());
+    assert(rank != UNREACHABLE);
     return (*records)->at(record_offset + SIMPLE_SNARL_RECORD_SIZE + ((rank-2)*2));
 }
 size_t SnarlDistanceIndex::SimpleSnarlRecord::get_node_length(size_t rank) const {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    rank = rank == std::numeric_limits<size_t>::max() ? node_rank : rank;
+    rank = rank == UNREACHABLE ? node_rank : rank;
     assert(rank >=2);
-    assert(rank != std::numeric_limits<size_t>::max());
+    assert(rank != UNREACHABLE);
     return (*records)->at(record_offset + SIMPLE_SNARL_RECORD_SIZE + ((rank-2)*2) + 1) >> 1;
 }
 bool SnarlDistanceIndex::SimpleSnarlRecord::get_node_is_reversed(size_t rank) const {
-    rank = rank == std::numeric_limits<size_t>::max() ? node_rank : rank;
+    rank = rank == UNREACHABLE ? node_rank : rank;
     assert(rank>=2);
-    assert(rank != std::numeric_limits<size_t>::max());
+    assert(rank != UNREACHABLE);
     return (*records)->at(record_offset + SIMPLE_SNARL_RECORD_SIZE + ((rank-2)*2) + 1) & 1;
 }
 size_t SnarlDistanceIndex::SimpleSnarlRecord::get_distance(size_t rank1, bool right_side1, size_t rank2, bool right_side2) const {
@@ -4669,25 +4671,25 @@ size_t SnarlDistanceIndex::SimpleSnarlRecord::get_distance(size_t rank1, bool ri
         return get_min_length();
     } else if (rank1 == rank2) {
         //There are no loops
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     } else if (rank1 == 0) {
         //If the first node is the start node, then the distance is 0 if the node is not reversed 
         //and we are looking at the left side (or is reversed and right side), inf otherwise 
         if( get_node_is_reversed(rank2) == right_side2) {
             return 0;
         } else {
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         }
     } else if (rank1 == 1) {
         //If the first node is the end node, then the opposite of above
         if( get_node_is_reversed(rank2) == right_side2) {
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         } else {
             return 0;
         }
     } else {
         //Otherwise there is no path between them
-        return std::numeric_limits<size_t>::max();
+        return UNREACHABLE;
     }
 }
 net_handle_t SnarlDistanceIndex::SimpleSnarlRecord::get_child_from_rank(const size_t& rank) const {
@@ -4777,28 +4779,28 @@ size_t SnarlDistanceIndex::NodeRecord::get_distance_left_start() {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + NODE_DISTANCE_LEFT_START_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 size_t SnarlDistanceIndex::NodeRecord::get_distance_right_start() {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + NODE_DISTANCE_RIGHT_START_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 size_t SnarlDistanceIndex::NodeRecord::get_distance_left_end() {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + NODE_DISTANCE_LEFT_END_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 size_t SnarlDistanceIndex::NodeRecord::get_distance_right_end() {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + NODE_DISTANCE_RIGHT_END_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 
 SnarlDistanceIndex::TrivialSnarlRecord::TrivialSnarlRecord (size_t offset, const bdsg::yomo::UniqueMappedPointer<bdsg::MappedIntVector>* tree_records){
@@ -4830,7 +4832,7 @@ tuple<size_t, size_t, size_t, size_t> SnarlDistanceIndex::TrivialSnarlRecord::ge
     size_t component = (node_rank == 0 && record_offset == ChainRecord(get_parent_record_offset(), records).get_first_node_offset()) ? 0: (*records)->at(record_offset+TRIVIAL_SNARL_COMPONENT_OFFSET); 
 
     //Get the right prefix sum value
-    prefix_sum = prefix_sum == 0 ? std::numeric_limits<size_t>::max() : prefix_sum - 1;
+    prefix_sum = prefix_sum == 0 ? UNREACHABLE : prefix_sum - 1;
     if (node_rank != 0) {
         prefix_sum =  sum(prefix_sum,  
                (*records)->at(record_offset+DISTANCED_TRIVIAL_SNARL_RECORD_SIZE+ (node_rank*2)-1));
@@ -4839,7 +4841,7 @@ tuple<size_t, size_t, size_t, size_t> SnarlDistanceIndex::TrivialSnarlRecord::ge
     /*Get the forward loop value
      */
 
-    forward_loop = forward_loop == 0 ? std::numeric_limits<size_t>::max() : forward_loop - 1;
+    forward_loop = forward_loop == 0 ? UNREACHABLE : forward_loop - 1;
         
     //How many nodes in the snarl
     size_t last_node = get_node_count()-1; 
@@ -4854,7 +4856,7 @@ tuple<size_t, size_t, size_t, size_t> SnarlDistanceIndex::TrivialSnarlRecord::ge
 
     /* Get the reverse loop value
      */
-    reverse_loop = reverse_loop == 0 ? std::numeric_limits<size_t>::max() : reverse_loop - 1;
+    reverse_loop = reverse_loop == 0 ? UNREACHABLE : reverse_loop - 1;
         
     //The offset of the left side of this node in the trivial snarl
     size_t left_offset = node_rank == 0 ? 0 : 
@@ -4877,7 +4879,7 @@ size_t SnarlDistanceIndex::TrivialSnarlRecord::get_max_prefix_sum(size_t node_ra
     size_t prefix_sum = (*records)->at(record_offset+TRIVIAL_SNARL_MAX_PREFIX_SUM_OFFSET);
 
     //Get the right prefix sum value
-    prefix_sum = prefix_sum == 0 ? std::numeric_limits<size_t>::max() : prefix_sum - 1;
+    prefix_sum = prefix_sum == 0 ? UNREACHABLE : prefix_sum - 1;
     if (node_rank != 0) {
         prefix_sum =  sum(prefix_sum,  
                (*records)->at(record_offset+DISTANCED_TRIVIAL_SNARL_RECORD_SIZE+ (node_rank*2)-1));
@@ -4894,7 +4896,7 @@ size_t SnarlDistanceIndex::TrivialSnarlRecord::get_prefix_sum(size_t node_rank) 
     assert(is_trivial_snarl(get_record_type()));
 #endif
     size_t prefix_sum = (*records)->at(record_offset+TRIVIAL_SNARL_PREFIX_SUM_OFFSET);  
-    prefix_sum = prefix_sum == 0 ? std::numeric_limits<size_t>::max() : prefix_sum - 1;
+    prefix_sum = prefix_sum == 0 ? UNREACHABLE : prefix_sum - 1;
     if (node_rank != 0) {
         return sum(prefix_sum,  
                (*records)->at(record_offset+DISTANCED_TRIVIAL_SNARL_RECORD_SIZE+ (node_rank*2)-1));
@@ -4910,7 +4912,7 @@ size_t SnarlDistanceIndex::TrivialSnarlRecord::get_forward_loop(size_t node_rank
     assert(is_trivial_snarl(get_record_type()));
 #endif
     size_t forward_loop = (*records)->at(record_offset+TRIVIAL_SNARL_FORWARD_LOOP_OFFSET);  
-    forward_loop = forward_loop == 0 ? std::numeric_limits<size_t>::max() : forward_loop - 1;
+    forward_loop = forward_loop == 0 ? UNREACHABLE : forward_loop - 1;
         
     //How many nodes in the snarl
     size_t last_node = get_node_count()-1; 
@@ -4931,7 +4933,7 @@ size_t SnarlDistanceIndex::TrivialSnarlRecord::get_reverse_loop(size_t node_rank
     assert(is_trivial_snarl(get_record_type()));
 #endif
     size_t reverse_loop = (*records)->at(record_offset+TRIVIAL_SNARL_REVERSE_LOOP_OFFSET);  
-    reverse_loop = reverse_loop == 0 ? std::numeric_limits<size_t>::max() : reverse_loop - 1;
+    reverse_loop = reverse_loop == 0 ? UNREACHABLE : reverse_loop - 1;
         
     //The offset of the left side of this node in the trivial snarl
     size_t left_offset = node_rank == 0 ? 0 : 
@@ -5037,25 +5039,25 @@ void SnarlDistanceIndex::NodeRecordWriter::set_distance_left_start(size_t distan
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + NODE_DISTANCE_LEFT_START_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + NODE_DISTANCE_LEFT_START_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 void SnarlDistanceIndex::NodeRecordWriter::set_distance_right_start(size_t distance) {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + NODE_DISTANCE_RIGHT_START_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + NODE_DISTANCE_RIGHT_START_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 void SnarlDistanceIndex::NodeRecordWriter::set_distance_left_end(size_t distance) {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + NODE_DISTANCE_LEFT_END_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + NODE_DISTANCE_LEFT_END_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 void SnarlDistanceIndex::NodeRecordWriter::set_distance_right_end(size_t distance) {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + NODE_DISTANCE_RIGHT_END_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + NODE_DISTANCE_RIGHT_END_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 
 SnarlDistanceIndex::TrivialSnarlRecordWriter::TrivialSnarlRecordWriter (size_t pointer, record_t type,
@@ -5101,7 +5103,7 @@ void SnarlDistanceIndex::TrivialSnarlRecordWriter::set_prefix_sum(size_t value) 
     cerr <<record_offset + TRIVIAL_SNARL_PREFIX_SUM_OFFSET << " set node prefix sum " << value << endl;
     assert((*records)->at(record_offset + TRIVIAL_SNARL_PREFIX_SUM_OFFSET) == 0);
 #endif
-    value = value == std::numeric_limits<size_t>::max() ? 0 : value +1;
+    value = value == UNREACHABLE ? 0 : value +1;
     (*records)->at(record_offset + TRIVIAL_SNARL_PREFIX_SUM_OFFSET) = value;
 }
 void SnarlDistanceIndex::TrivialSnarlRecordWriter::set_max_prefix_sum(size_t value) const {
@@ -5112,7 +5114,7 @@ void SnarlDistanceIndex::TrivialSnarlRecordWriter::set_max_prefix_sum(size_t val
     cerr <<record_offset + TRIVIAL_SNARL_MAX_PREFIX_SUM_OFFSET << " set node prefix sum " << value << endl;
     assert((*records)->at(record_offset + TRIVIAL_SNARL_MAX_PREFIX_SUM_OFFSET) == 0);
 #endif
-    value = value == std::numeric_limits<size_t>::max() ? 0 : value +1;
+    value = value == UNREACHABLE ? 0 : value +1;
     (*records)->at(record_offset + TRIVIAL_SNARL_MAX_PREFIX_SUM_OFFSET) = value;
 }
 void SnarlDistanceIndex::TrivialSnarlRecordWriter::set_forward_loop(size_t value) const { 
@@ -5123,7 +5125,7 @@ void SnarlDistanceIndex::TrivialSnarlRecordWriter::set_forward_loop(size_t value
     cerr <<record_offset + TRIVIAL_SNARL_FORWARD_LOOP_OFFSET << " set node forward loop " << value << endl;
     assert(get_record_type() == DISTANCED_TRIVIAL_SNARL);
 #endif
-    value = value == std::numeric_limits<size_t>::max() ? 0 : value +1;
+    value = value == UNREACHABLE ? 0 : value +1;
     (*records)->at(record_offset + TRIVIAL_SNARL_FORWARD_LOOP_OFFSET) = value;
 }
 void SnarlDistanceIndex::TrivialSnarlRecordWriter::set_reverse_loop(size_t value) const {
@@ -5135,7 +5137,7 @@ void SnarlDistanceIndex::TrivialSnarlRecordWriter::set_reverse_loop(size_t value
     assert((*records)->at(record_offset + TRIVIAL_SNARL_REVERSE_LOOP_OFFSET) == 0);
     assert(get_record_type() == DISTANCED_TRIVIAL_SNARL);
 #endif
-    value = value == std::numeric_limits<size_t>::max() ? 0 : value +1;
+    value = value == UNREACHABLE ? 0 : value +1;
     //Only do this for the first node
     (*records)->at(record_offset + TRIVIAL_SNARL_REVERSE_LOOP_OFFSET) = value;
     
@@ -5293,7 +5295,7 @@ size_t SnarlDistanceIndex::ChainRecord::get_distance(size_t rank1, bool left_sid
 #ifdef debug_distances
                 std::cerr << "Chain is not looping." << std::endl;
 #endif
-                return std::numeric_limits<size_t>::max();
+                return UNREACHABLE;
             }
         }
     } else if (!is_chain(record_type)) {
@@ -5394,7 +5396,7 @@ size_t SnarlDistanceIndex::ChainRecord::get_distance_taking_chain_loop(size_t ra
         if (!can_loop || !first_in_first_component || ! second_in_first_component) {
             //If this is a multicomponent chain then it can only reach around backwards if both nodes
             //are in the first (last) component
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         } 
 
         //The first component of a multicomponent chain is the same as the last component
@@ -5409,7 +5411,7 @@ size_t SnarlDistanceIndex::ChainRecord::get_distance_taking_chain_loop(size_t ra
         bool end_at_right_of_first = component2 == 0 && !left_side2;
         bool start_at_left_of_last = component1 == last_component && left_side1; 
         if ((end_at_right_of_first || start_at_left_of_last)) {
-            return std::numeric_limits<size_t>::max();
+            return UNREACHABLE;
         }
     }
 
@@ -5454,28 +5456,28 @@ size_t SnarlDistanceIndex::ChainRecord::get_distance_left_start() {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + CHAIN_DISTANCE_LEFT_START_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 size_t SnarlDistanceIndex::ChainRecord::get_distance_right_start() {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + CHAIN_DISTANCE_RIGHT_START_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 size_t SnarlDistanceIndex::ChainRecord::get_distance_left_end() {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + CHAIN_DISTANCE_LEFT_END_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 size_t SnarlDistanceIndex::ChainRecord::get_distance_right_end() {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
     size_t stored_value = (*records)->at(record_offset + CHAIN_DISTANCE_RIGHT_END_OFFSET);
-    return stored_value == 0 ? std::numeric_limits<size_t>::max() : stored_value - 1;
+    return stored_value == 0 ? UNREACHABLE : stored_value - 1;
 }
 
 size_t SnarlDistanceIndex::ChainRecord::get_first_node_offset() const {
@@ -5709,25 +5711,25 @@ void SnarlDistanceIndex::ChainRecordWriter::set_distance_left_start(size_t dista
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + CHAIN_DISTANCE_LEFT_START_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + CHAIN_DISTANCE_LEFT_START_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 void SnarlDistanceIndex::ChainRecordWriter::set_distance_right_start(size_t distance) {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + CHAIN_DISTANCE_RIGHT_START_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + CHAIN_DISTANCE_RIGHT_START_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 void SnarlDistanceIndex::ChainRecordWriter::set_distance_left_end(size_t distance) {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + CHAIN_DISTANCE_LEFT_END_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + CHAIN_DISTANCE_LEFT_END_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 void SnarlDistanceIndex::ChainRecordWriter::set_distance_right_end(size_t distance) {
     if (!has_distances(get_record_type())) {
         throw runtime_error("error: trying to access get distance in a distanceless index");
     }
-    (*records)->at(record_offset + CHAIN_DISTANCE_RIGHT_END_OFFSET) = (distance == std::numeric_limits<size_t>::max() ? 0 : distance + 1);
+    (*records)->at(record_offset + CHAIN_DISTANCE_RIGHT_END_OFFSET) = (distance == UNREACHABLE ? 0 : distance + 1);
 }
 
 //Add a snarl to the end of the chain and return a SnarlRecordWriter pointing to it
@@ -6450,11 +6452,11 @@ void SnarlDistanceIndex::get_snarl_tree_records(const vector<const TemporaryDist
                             record_to_offset[make_pair(temp_index_i, temp_chain_record.parent)]);
                     // Propagate connectivity from loop distances to connectivity flags
                     if (!temp_chain_record.forward_loops.empty() &&
-                        temp_chain_record.forward_loops.front() != std::numeric_limits<size_t>::max()) {
+                        temp_chain_record.forward_loops.front() != UNREACHABLE) {
                         chain_record_constructor.set_start_start_connected();
                     }
                     if (!temp_chain_record.backward_loops.empty() &&
-                        temp_chain_record.backward_loops.back() != std::numeric_limits<size_t>::max()) {
+                        temp_chain_record.backward_loops.back() != UNREACHABLE) {
                         chain_record_constructor.set_end_end_connected();
                     }
                     // Propagate tip connectivity from the temporary index to connectivity flags
@@ -6609,13 +6611,13 @@ void SnarlDistanceIndex::get_snarl_tree_records(const vector<const TemporaryDist
                                     }
                                 }
                                 //Now set the connectivity of this snarl
-                                if (temp_snarl_record.distance_start_start != std::numeric_limits<size_t>::max()) {
+                                if (temp_snarl_record.distance_start_start != UNREACHABLE) {
                                     snarl_record_constructor.set_start_start_connected();
                                 }
-                                if (temp_snarl_record.min_length != std::numeric_limits<size_t>::max()) {
+                                if (temp_snarl_record.min_length != UNREACHABLE) {
                                     snarl_record_constructor.set_start_end_connected();
                                 }
-                                if (temp_snarl_record.distance_end_end != std::numeric_limits<size_t>::max()) {
+                                if (temp_snarl_record.distance_end_end != UNREACHABLE) {
                                     snarl_record_constructor.set_end_end_connected();
                                 }
 

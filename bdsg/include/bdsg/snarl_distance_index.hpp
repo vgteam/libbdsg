@@ -252,7 +252,7 @@ public:
     /// ends of the node to the ends of the parent ( or the distance between nodes in the chain).
     /// The last value of the two nodes should match (in the absolute value at least). It will be the common ancestor node and the distances will be the distance to the 
     /// start/end of the other node with the same meaning for the sign of the distance.
-    /// 
+    ///
     /// The hints produced in the traceback will go up to the lowest common ancestor needed for finding the shortest distance, which may or may not be the LCA or the root.
     size_t minimum_distance(const handlegraph::nid_t id1, const bool rev1, const size_t offset1, const handlegraph::nid_t id2, 
                             const bool rev2, const size_t offset2, bool unoriented_distance = false, const HandleGraph* graph=nullptr, 
@@ -561,6 +561,11 @@ public:
     bool has_distances() const;
 
 protected:
+
+    /// Shorter name for our unreachable sentinel value.
+    // TODO: Make this public and have users check against this instead?
+    constexpr size_t UNREACHABLE = std::numeric_limits<size_t>::max();
+
     ///Internal implementation for for_each_child.
     ///
     ///A looping chain lists its boundary node once, as its first child, whichever way the chain is
