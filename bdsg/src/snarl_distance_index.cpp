@@ -2176,8 +2176,9 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         if (minimum_distance <= sum(std::min(distance_to_start1, distance_to_end1),
                                     std::min(distance_to_start2, distance_to_end2))) {
             // We already know a distance that is as short as any distance we
-            // could get through any connectivity at this level or higher,
-            // because even if things were directly connected, the distance
+            // could get through any connectivity at this level or higher.
+            // 
+            // Even if the ends were directly connected, the distance
             // needed to get out to the ends is just too long.
             //
             // So stop walking up the tree.
@@ -2247,15 +2248,18 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
                 distance_in_parent(next_ancestor, flip(common_ancestor), common_ancestor, graph) == UNREACHABLE &&
                 distance_in_parent(next_ancestor, common_ancestor, flip(common_ancestor), graph) == UNREACHABLE &&
                 distance_in_parent(next_ancestor, common_ancestor, common_ancestor, graph) == UNREACHABLE) {
-                // The root is the only ancestor left, and no walk in
-                // the root leaves this child and comes back to it. So
-                // the root adds no walk between the positions, and the
-                // distances to the ends of this child are not needed.
-                // This relies on how the next pass of the loop would
-                // handle the root as the common ancestor (the
-                // distance_in_parent() queries at the top of the loop,
-                // then the else branch below). A change to either must
-                // change the other.
+                // The root is the only ancestor left, and there isn't a way to
+                // leave the current common ancestor and get back to it through
+                // the root.
+                //
+                // So don't bother updating the distances to the ends of the
+                // current common ancestor.
+                //
+                // TODO: Why do we think it won't be slow to do these
+                // distance-in-root queries? If any is reachable, we're going
+                // to have to do them again, and we don't get any
+                // short-circuiting based on the distances to the ends which we
+                // haven't updated yet. Somebody Should measure empirically. 
                 break;
             }
             //Update the distances to reach the ends of the common ancestor
