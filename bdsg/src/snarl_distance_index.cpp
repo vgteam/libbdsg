@@ -2268,17 +2268,17 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
             net2 = common_ancestor;
             common_ancestor = start_end_traversal_of(get_parent(common_ancestor));
         } else {
-            //The common ancestor is the root. The distance_in_parent() queries
-            //at the top of the loop have joined the two children through it.
-            //The early end at the root above, which skips this pass, relies on
-            //how the root is handled here; a change to either must change the other.
-            //Just update this one to break out of the loop
-            net1 = common_ancestor;
+            // We've hit the root, so we can stop. But do the traceback and logging first.
             if (distance_traceback != nullptr) {
                 distance_traceback->first.emplace_back(common_ancestor, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
                 distance_traceback->second.emplace_back(common_ancestor, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
             }
-
+#ifdef debug_distances
+            cerr << "  hit root common ancestor " << net_handle_as_string(common_ancestor) <<  endl;
+            cerr << "  new distances are " << distance_to_start1 << " "  << distance_to_end1 << 
+                    " " << distance_to_start2 << " " <<  distance_to_end2 << endl;
+#endif
+            break;
         }
 
 #ifdef debug_distances
