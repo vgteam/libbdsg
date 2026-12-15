@@ -2170,8 +2170,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
      */
 
     while (!is_root(net1)){
-        if (distance_traceback == nullptr &&
-            minimum_distance <= sum(std::min(distance_to_start1, distance_to_end1),
+        if (minimum_distance <= sum(std::min(distance_to_start1, distance_to_end1),
                                     std::min(distance_to_start2, distance_to_end2))) {
             // No distance this ancestor or a higher one can add is smaller
             // than the minimum distance found. Each such distance is a
@@ -2240,24 +2239,22 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
             cerr << "  best distance is " << minimum_distance << endl;
 #endif
         if (!is_root(common_ancestor)) {
-            if (distance_traceback == nullptr) {
-                net_handle_t next_ancestor = start_end_traversal_of(get_parent(common_ancestor));
-                if (is_root(next_ancestor) &&
-                    distance_in_parent(next_ancestor, flip(common_ancestor), flip(common_ancestor), graph) == std::numeric_limits<size_t>::max() &&
-                    distance_in_parent(next_ancestor, flip(common_ancestor), common_ancestor, graph) == std::numeric_limits<size_t>::max() &&
-                    distance_in_parent(next_ancestor, common_ancestor, flip(common_ancestor), graph) == std::numeric_limits<size_t>::max() &&
-                    distance_in_parent(next_ancestor, common_ancestor, common_ancestor, graph) == std::numeric_limits<size_t>::max()) {
-                    // The root is the only ancestor left, and no walk in
-                    // the root leaves this child and comes back to it. So
-                    // the root adds no walk between the positions, and the
-                    // distances to the ends of this child are not needed.
-                    // This relies on how the next pass of the loop would
-                    // handle the root as the common ancestor (the
-                    // distance_in_parent() queries at the top of the loop,
-                    // then the else branch below). A change to either must
-                    // change the other.
-                    break;
-                }
+            net_handle_t next_ancestor = start_end_traversal_of(get_parent(common_ancestor));
+            if (is_root(next_ancestor) &&
+                distance_in_parent(next_ancestor, flip(common_ancestor), flip(common_ancestor), graph) == std::numeric_limits<size_t>::max() &&
+                distance_in_parent(next_ancestor, flip(common_ancestor), common_ancestor, graph) == std::numeric_limits<size_t>::max() &&
+                distance_in_parent(next_ancestor, common_ancestor, flip(common_ancestor), graph) == std::numeric_limits<size_t>::max() &&
+                distance_in_parent(next_ancestor, common_ancestor, common_ancestor, graph) == std::numeric_limits<size_t>::max()) {
+                // The root is the only ancestor left, and no walk in
+                // the root leaves this child and comes back to it. So
+                // the root adds no walk between the positions, and the
+                // distances to the ends of this child are not needed.
+                // This relies on how the next pass of the loop would
+                // handle the root as the common ancestor (the
+                // distance_in_parent() queries at the top of the loop,
+                // then the else branch below). A change to either must
+                // change the other.
+                break;
             }
             //Update the distances to reach the ends of the common ancestor
             update_distances(net1, common_ancestor, distance_to_start1, distance_to_end1, true);

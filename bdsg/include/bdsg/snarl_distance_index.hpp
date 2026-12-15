@@ -236,27 +236,24 @@ public:
 public:
 
 
-    ///Get the minimum distance between two positions in the graph.
-    ///If unoriented_distance is true, then ignore the orientations of the positions.
-    ///Otherwise, distance is calculated from the first position going forward to the second position going forward.
-    ///The distance includes one of the positions; the distance from one position to itself is 0.
-    ///Returns std::numeric_limits<size_t>::max() if there is no path between the two positions.
+    /// Get the minimum distance between two positions in the graph.
+    /// If unoriented_distance is true, then ignore the orientations of the positions.
+    /// Otherwise, distance is calculated from the first position going forward to the second position going forward.
+    /// The distance includes one of the positions; the distance from one position to itself is 0.
+    /// Returns std::numeric_limits<size_t>::max() if there is no path between the two positions.
     ///
-    ///distance_traceback is helping to find actual distance path. For each of the nodes, keep a vector of the ancestors of the node
-    ///and the distance and direction (as + or - values of the distance) taken in the minimum distance path to get to the start and end of the parent.
+    /// distance_traceback will be populated with hints to find the actual minimum-distance path. For each of the nodes, it keeps a vector of the ancestors of the node
+    /// and the distance and direction (as + or - values of the distance) taken in the minimum distance path to get to the start and end of the parent.
     ///
-    ///For example, if the first node is traversed forward and only reaches the end node of its parent chain, then the values stored will be <inf, +distance>.
-    ///If it were traversed backwards to reach the start node and couldn't reach the end node, then the values stored would be <-distance, inf>.
-    ///The distance value is the distance to the end of the node to the and of the chain/snarl, and distances stored are distances within the net_handle associated with it.
-    ///So the first value in the vector will always be node itself and the offset in the node, and the second value will be the parent chain and the distance from the.
-    ///ends of the node to the ends of the parent ( or the distance between nodes in the chain).
-    ///The last value of the two nodes should match (in the absolute value at least). It will be the common ancestor node and the distances will be the distance to the 
-    ///start/end of the other node with the same meaning for the sign of the distance.
-    ///The hints will go up to the lowest common ancestor needed for finding the shortest distance, which may or may not be the LCA or the root.
-    ///
-    ///Without a traceback, the query stops climbing the snarl tree once no higher ancestor can give a smaller distance,
-    ///or once only the root is left and the root connects the current ancestor to nothing, itself included.
-    ///A query that records a traceback does not stop early: it always climbs to the root.
+    /// For example, if the first node is traversed forward and only reaches the end node of its parent chain, then the values stored will be <inf, +distance>.
+    /// If it were traversed backwards to reach the start node and couldn't reach the end node, then the values stored would be <-distance, inf>.
+    /// The distance value is the distance to the end of the node to the and of the chain/snarl, and distances stored are distances within the net_handle associated with it.
+    /// So the first value in the vector will always be node itself and the offset in the node, and the second value will be the parent chain and the distance from the.
+    /// ends of the node to the ends of the parent ( or the distance between nodes in the chain).
+    /// The last value of the two nodes should match (in the absolute value at least). It will be the common ancestor node and the distances will be the distance to the 
+    /// start/end of the other node with the same meaning for the sign of the distance.
+    /// 
+    /// The hints produced in the traceback will go up to the lowest common ancestor needed for finding the shortest distance, which may or may not be the LCA or the root.
     size_t minimum_distance(const handlegraph::nid_t id1, const bool rev1, const size_t offset1, const handlegraph::nid_t id2, 
                             const bool rev2, const size_t offset2, bool unoriented_distance = false, const HandleGraph* graph=nullptr, 
                             pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback=nullptr) const ;
