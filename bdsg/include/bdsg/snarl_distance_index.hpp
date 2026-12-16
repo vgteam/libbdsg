@@ -280,7 +280,14 @@ public:
     size_t distance_in_snarl(const net_handle_t& parent, const size_t& rank1, const bool& right_side1, 
             const size_t& rank2, const bool& right_side2, const HandleGraph* graph=nullptr, 
             size_t distance_limit = std::numeric_limits<size_t>::max()) const;
+    
+protected:
+    /// Helper to compute minimum or maximum distance in a chain.
+    size_t distance_in_chain(const net_handle_t& parent, const net_handle_t& child1, bool child_ends_at_start1,
+            const net_handle_t& child2, bool child_ends_at_start2, const HandleGraph* graph=nullptr,
+            size_t distance_limit = std::numeric_limits<size_t>::max(), bool max_distance = false) const;
 
+public:
     ///Find the maximum distance between two children in the parent. 
     ///This is the same as distance_in_parent for everything except children of chains
     size_t max_distance_in_parent(const net_handle_t& parent, const net_handle_t& child1, const net_handle_t& child2, const HandleGraph* graph=nullptr, size_t distance_limit = std::numeric_limits<size_t>::max()) const;

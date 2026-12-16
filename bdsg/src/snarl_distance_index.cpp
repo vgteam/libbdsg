@@ -1206,122 +1206,8 @@ size_t SnarlDistanceIndex::distance_in_parent(const net_handle_t& parent,
 
 
     } else if (is_chain(parent)) {
-        if (get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == NODE_HANDLE ||
-            get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == SNARL_HANDLE) {
-#ifdef debug_distances
-        std::cerr << "=>They are not reachable because this \"chain\" is really a node or snarl" << std::endl;
-#endif
-            return UNREACHABLE;
-        }
-        ChainRecord chain_record(parent, &snarl_tree_records);
-#ifdef debug_distances
-        assert(is_node(child1) || is_snarl(child1));
-        assert(is_node(child2) || is_snarl(child2));
-#endif
-
-        //These are the values needed for calculating the distance in the chain
-        //They are:
-        //rank in chain, go_left, node_length, prefix_sum, forward_loop, reverse_loop, component
-        size_t rank_in_chain1; size_t rank_in_chain2;
-        bool go_left1; bool go_left2;
-        size_t node_length1; size_t node_length2;
-        size_t prefix_sum1; size_t prefix_sum2;
-        size_t forward_loop1 ; size_t forward_loop2;
-        size_t reverse_loop1 ; size_t reverse_loop2;
-        size_t component1; size_t component2;
-        size_t end_component1; size_t end_component2;
-
-        //The node lengths of snarl boundaries, to be added to the total distance
-        size_t node_lengths_to_add = 0;
-
-        //Get all the relevant chain values
-        for (size_t i = 0 ; i <=1 ; i ++ ) {
-            const net_handle_t& child = i == 0 ? child1 : child2;
-            size_t& rank_in_chain= i == 0 ? rank_in_chain1: rank_in_chain2;
-            bool& go_left_in_chain = i == 0 ? go_left1  : go_left2;
-            size_t& node_length  = i == 0 ? node_length1  : node_length2;
-            size_t& prefix_sum   = i == 0 ? prefix_sum1   : prefix_sum2;
-            size_t& forward_loop = i == 0 ? forward_loop1 : forward_loop2;
-            size_t& reverse_loop = i == 0 ? reverse_loop1 : reverse_loop2;
-            size_t& component    = i == 0 ? component1    : component2;
-            size_t& end_component    = i == 0 ? end_component1    : end_component2;
-            bool& child_ends_at_start = i == 0 ? child_ends_at_start1 : child_ends_at_start2;
-
-            if (is_node(child)) {
-
-                bool go_left = is_reversed_in_parent(child);
-                if (child_ends_at_start){
-                    go_left = !go_left;
-                }
-                rank_in_chain=get_rank_in_parent(child);
-                go_left_in_chain = go_left;
-                node_length = minimum_length(child);
-                std::tie(prefix_sum, forward_loop, reverse_loop, component) = 
-                    TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_chain_values(get_node_record_offset(child));
-                end_component = TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_chain_component(get_node_record_offset(child), true);
-
-                
-            } else {
-                //If this is a snarl, then find the appropriate boundary node and fill it in
-                assert(is_snarl(child));
-                if (child_ends_at_start) {
-                    //If we're going backwards in the chain, then we want the start node
-                    //And turn it into a node, since it will be a sentinel
-                    net_handle_t start_bound = get_node_from_sentinel(get_bound(child, false, false));
-
-                    size_t start_length = minimum_length(start_bound);
-
-                        //set values for first
-                    rank_in_chain=get_record_offset(start_bound) + get_node_record_offset(start_bound);
-                    go_left_in_chain = true;
-                    node_length = start_length;
-                    std::tie(prefix_sum, forward_loop, reverse_loop, component) = 
-                        TrivialSnarlRecord (get_record_offset(start_bound), &snarl_tree_records).get_chain_values(get_node_record_offset(start_bound));
-
-                    node_lengths_to_add += start_length;
-                } else {
-                    //Do the same thing for the snarl end node if we're going forwards
-                    net_handle_t end_bound = get_node_from_sentinel(get_bound(child, true, false));
-                    size_t end_length = minimum_length(end_bound);
-                    size_t end_rank = get_record_offset(end_bound) + get_node_record_offset(end_bound);
-
-                    //set values for first
-                    rank_in_chain=end_rank;
-                    go_left_in_chain = false;
-                    node_length = end_length;
-                    std::tie(prefix_sum, forward_loop, reverse_loop, component) =
-                            TrivialSnarlRecord (get_record_offset(end_bound), &snarl_tree_records).get_chain_values(get_node_record_offset(end_bound));
-
-                    node_lengths_to_add += end_length;
-                }
-            }
-        }
-
-        if (is_node(child1) != is_node(child2) && rank_in_chain1 == rank_in_chain2 &&
-               go_left1 != go_left2) {
-            //If one child is a node and the other is a snarl, and the node is the boundary of the snarl
-            //pointing into the snarl, then the distance is 0
-            return 0;
-        } else if (!is_node(child1) && !is_node(child2) && rank_in_chain1 == rank_in_chain2 &&
-                go_left1 != go_left2) {
-                //If the snarls are adjacent (and not the same snarl)
-            return node_length2;//return the node length
-        }
-        
-#ifdef debug_distances
-        std::cerr << "=>Measure chain distance between chain ranks " << rank_in_chain1 << " and " << rank_in_chain2 << std::endl;
-#endif
-
-        return sum(chain_record.get_distance(rank_in_chain1, go_left1,
-                                              node_length1, prefix_sum1,
-                                              forward_loop1, reverse_loop1,
-                                              component1, component1, 
-                                              rank_in_chain2, go_left2,
-                                              node_length2, prefix_sum2,
-                                              forward_loop2, reverse_loop2,
-                                              component2, component2),
-                    node_lengths_to_add);
-
+        // Get the minimum distance through the parent chain
+        return distance_in_chain(parent, child1, child_ends_at_start1, child2, child_ends_at_start2, graph, distance_limit, false);
     } else if (is_snarl(parent)) {
         bool snarl_is_root = is_root_snarl(parent);
         size_t rank1, rank2; bool dir1, dir2;
@@ -1559,6 +1445,143 @@ size_t SnarlDistanceIndex::distance_in_snarl(const net_handle_t& parent,
     }
 
 }
+
+size_t SnarlDistanceIndex::distance_in_chain(const net_handle_t& parent, 
+        const net_handle_t& child1,  bool child_ends_at_start1,
+        const net_handle_t& child2, bool child_ends_at_start2,
+        const HandleGraph* graph, size_t distance_limit, bool max_distance) const {
+    
+    if (get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == NODE_HANDLE ||
+        get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == SNARL_HANDLE) {
+
+#ifdef debug_distances
+        std::cerr << "=>Not reachable in parent chain because this \"chain\" is really a node or snarl" << std::endl;
+#endif
+
+        return UNREACHABLE;
+    }
+    ChainRecord chain_record(parent, &snarl_tree_records);
+#ifdef debug_distances
+    assert(is_node(child1) || is_snarl(child1));
+    assert(is_node(child2) || is_snarl(child2));
+#endif
+
+    //These are the values needed for calculating the distance in the chain
+    //They are:
+    //rank in chain, go_left, node_length, prefix_sum, forward_loop, reverse_loop, component
+    size_t rank_in_chain1; size_t rank_in_chain2;
+    bool go_left1; bool go_left2;
+    size_t node_length1; size_t node_length2;
+    size_t prefix_sum1; size_t prefix_sum2;
+    size_t forward_loop1 ; size_t forward_loop2;
+    size_t reverse_loop1 ; size_t reverse_loop2;
+    size_t component1; size_t component2;
+    size_t end_component1; size_t end_component2;
+
+    //The node lengths of snarl boundaries, to be added to the total distance
+    size_t node_lengths_to_add = 0;
+
+    //Get all the relevant chain values
+    for (size_t i = 0 ; i <=1 ; i ++ ) {
+        const net_handle_t& child = i == 0 ? child1 : child2;
+        size_t& rank_in_chain= i == 0 ? rank_in_chain1: rank_in_chain2;
+        bool& go_left_in_chain = i == 0 ? go_left1  : go_left2;
+        size_t& node_length  = i == 0 ? node_length1  : node_length2;
+        size_t& prefix_sum   = i == 0 ? prefix_sum1   : prefix_sum2;
+        size_t& forward_loop = i == 0 ? forward_loop1 : forward_loop2;
+        size_t& reverse_loop = i == 0 ? reverse_loop1 : reverse_loop2;
+        size_t& component    = i == 0 ? component1    : component2;
+        size_t& end_component    = i == 0 ? end_component1    : end_component2;
+        bool& child_ends_at_start = i == 0 ? child_ends_at_start1 : child_ends_at_start2;
+
+        if (is_node(child)) {
+
+            bool go_left = is_reversed_in_parent(child);
+            if (child_ends_at_start){
+                go_left = !go_left;
+            }
+            rank_in_chain=get_rank_in_parent(child);
+            go_left_in_chain = go_left;
+            node_length = minimum_length(child);
+            std::tie(prefix_sum, forward_loop, reverse_loop, component) = 
+                TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_chain_values(get_node_record_offset(child));
+
+            if (max_distance) {
+                prefix_sum = TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_max_prefix_sum(get_node_record_offset(child));
+            }
+            end_component = TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_chain_component(get_node_record_offset(child), true);
+
+            
+        } else {
+            //If this is a snarl, then find the appropriate boundary node and fill it in
+            assert(is_snarl(child));
+            if (child_ends_at_start) {
+                //If we're going backwards in the chain, then we want the start node
+                //And turn it into a node, since it will be a sentinel
+                net_handle_t start_bound = get_node_from_sentinel(get_bound(child, false, false));
+
+                size_t start_length = minimum_length(start_bound);
+
+                    //set values for first
+                rank_in_chain=get_record_offset(start_bound) + get_node_record_offset(start_bound);
+                go_left_in_chain = true;
+                node_length = start_length;
+                std::tie(prefix_sum, forward_loop, reverse_loop, component) = 
+                    TrivialSnarlRecord (get_record_offset(start_bound), &snarl_tree_records).get_chain_values(get_node_record_offset(start_bound));
+                
+                if (max_distance) {
+                    prefix_sum = TrivialSnarlRecord (get_record_offset(start_bound), &snarl_tree_records).get_max_prefix_sum(get_node_record_offset(start_bound));
+                }
+                node_lengths_to_add += start_length;
+            } else {
+                //Do the same thing for the snarl end node if we're going forwards
+                net_handle_t end_bound = get_node_from_sentinel(get_bound(child, true, false));
+                size_t end_length = minimum_length(end_bound);
+                size_t end_rank = get_record_offset(end_bound) + get_node_record_offset(end_bound);
+
+                //set values for first
+                rank_in_chain=end_rank;
+                go_left_in_chain = false;
+                node_length = end_length;
+                std::tie(prefix_sum, forward_loop, reverse_loop, component) =
+                        TrivialSnarlRecord (get_record_offset(end_bound), &snarl_tree_records).get_chain_values(get_node_record_offset(end_bound));
+                if (max_distance) {
+                    prefix_sum = TrivialSnarlRecord (get_record_offset(end_bound), &snarl_tree_records).get_max_prefix_sum(get_node_record_offset(end_bound));
+                }
+
+                node_lengths_to_add += end_length;
+            }
+        }
+    }
+
+    if (is_node(child1) != is_node(child2) && rank_in_chain1 == rank_in_chain2 &&
+           go_left1 != go_left2) {
+        //If one child is a node and the other is a snarl, and the node is the boundary of the snarl
+        //pointing into the snarl, then the distance is 0
+        return 0;
+    } else if (!is_node(child1) && !is_node(child2) && rank_in_chain1 == rank_in_chain2 &&
+            go_left1 != go_left2) {
+            //If the snarls are adjacent (and not the same snarl)
+        return node_length2;//return the node length
+    }
+
+#ifdef debug_distances
+    std::cerr << "=>Measure " << (max_distance ? "max " : "") <<  "chain distance between chain ranks " << rank_in_chain1 << " and " << rank_in_chain2 << std::endl;
+#endif
+
+    return sum(chain_record.get_distance(rank_in_chain1, go_left1,
+                                          node_length1, prefix_sum1,
+                                          forward_loop1, reverse_loop1,
+                                          component1, component1, 
+                                          rank_in_chain2, go_left2,
+                                          node_length2, prefix_sum2,
+                                          forward_loop2, reverse_loop2,
+                                          component2, component2),
+                node_lengths_to_add);
+
+}
+
+
 size_t SnarlDistanceIndex::max_distance_in_parent(const net_handle_t& parent, 
         const net_handle_t& child1, const net_handle_t& child2, const HandleGraph* graph, size_t distance_limit) const {
 
@@ -1577,118 +1600,8 @@ size_t SnarlDistanceIndex::max_distance_in_parent(const net_handle_t& parent,
         bool child_ends_at_start1 = ends_at(child1) == START;
         bool child_ends_at_start2 = ends_at(child2) == START;
 
-        if (get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == NODE_HANDLE ||
-            get_record_handle_type(get_record_type(snarl_tree_records->at(get_record_offset(parent)))) == SNARL_HANDLE) {
-            return UNREACHABLE;
-        }
-        ChainRecord chain_record(parent, &snarl_tree_records);
-#ifdef debug_distances
-        assert(is_node(child1) || is_snarl(child1));
-        assert(is_node(child2) || is_snarl(child2));
-#endif
-
-        //These are the values needed for calculating the distance in the chain
-        //They are:
-        //rank in chain, go_left, node_length, prefix_sum, forward_loop, reverse_loop, component
-        size_t rank_in_chain1; size_t rank_in_chain2;
-        bool go_left1; bool go_left2;
-        size_t node_length1; size_t node_length2;
-        size_t prefix_sum1; size_t prefix_sum2;
-        size_t forward_loop1 ; size_t forward_loop2;
-        size_t reverse_loop1 ; size_t reverse_loop2;
-        size_t component1; size_t component2;
-        size_t end_component1; size_t end_component2;
-
-        //The node lengths of snarl boundaries, to be added to the total distance
-        size_t node_lengths_to_add = 0;
-
-        //Get all the relevant chain values
-        for (size_t i = 0 ; i <=1 ; i ++ ) {
-            const net_handle_t& child = i == 0 ? child1 : child2;
-            size_t& rank_in_chain= i == 0 ? rank_in_chain1: rank_in_chain2;
-            bool& go_left_in_chain = i == 0 ? go_left1  : go_left2;
-            size_t& node_length  = i == 0 ? node_length1  : node_length2;
-            size_t& prefix_sum   = i == 0 ? prefix_sum1   : prefix_sum2;
-            size_t& forward_loop = i == 0 ? forward_loop1 : forward_loop2;
-            size_t& reverse_loop = i == 0 ? reverse_loop1 : reverse_loop2;
-            size_t& component    = i == 0 ? component1    : component2;
-            size_t& end_component    = i == 0 ? end_component1    : end_component2;
-            bool& child_ends_at_start = i == 0 ? child_ends_at_start1 : child_ends_at_start2;
-
-            if (is_node(child)) {
-
-                bool go_left = is_reversed_in_parent(child);
-                if (child_ends_at_start){
-                    go_left = !go_left;
-                }
-                rank_in_chain=get_rank_in_parent(child);
-                go_left_in_chain = go_left;
-                node_length = minimum_length(child);
-                std::tie(prefix_sum, forward_loop, reverse_loop, component) = 
-                    TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_chain_values(get_node_record_offset(child));
-                prefix_sum = TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_max_prefix_sum(get_node_record_offset(child));
-                end_component = TrivialSnarlRecord(get_record_offset(child), &snarl_tree_records).get_chain_component(get_node_record_offset(child), true);
-
-                
-            } else {
-                //If this is a snarl, then find the appropriate boundary node and fill it in
-                assert(is_snarl(child));
-                if (child_ends_at_start) {
-                    //If we're going backwards in the chain, then we want the start node
-                    //And turn it into a node, since it will be a sentinel
-                    net_handle_t start_bound = get_node_from_sentinel(get_bound(child, false, false));
-
-                    size_t start_length = minimum_length(start_bound);
-
-                        //set values for first
-                    rank_in_chain=get_record_offset(start_bound) + get_node_record_offset(start_bound);
-                    go_left_in_chain = true;
-                    node_length = start_length;
-                    std::tie(prefix_sum, forward_loop, reverse_loop, component) = 
-                        TrivialSnarlRecord (get_record_offset(start_bound), &snarl_tree_records).get_chain_values(get_node_record_offset(start_bound));
-
-                    prefix_sum = TrivialSnarlRecord (get_record_offset(start_bound), &snarl_tree_records).get_max_prefix_sum(get_node_record_offset(start_bound));
-                    node_lengths_to_add += start_length;
-                } else {
-                    //Do the same thing for the snarl end node if we're going forwards
-                    net_handle_t end_bound = get_node_from_sentinel(get_bound(child, true, false));
-                    size_t end_length = minimum_length(end_bound);
-                    size_t end_rank = get_record_offset(end_bound) + get_node_record_offset(end_bound);
-
-                    //set values for first
-                    rank_in_chain=end_rank;
-                    go_left_in_chain = false;
-                    node_length = end_length;
-                    std::tie(prefix_sum, forward_loop, reverse_loop, component) =
-                            TrivialSnarlRecord (get_record_offset(end_bound), &snarl_tree_records).get_chain_values(get_node_record_offset(end_bound));
-
-                    prefix_sum = TrivialSnarlRecord (get_record_offset(end_bound), &snarl_tree_records).get_max_prefix_sum(get_node_record_offset(end_bound));
-
-                    node_lengths_to_add += end_length;
-                }
-            }
-        }
-
-        if (is_node(child1) != is_node(child2) && rank_in_chain1 == rank_in_chain2 &&
-               go_left1 != go_left2) {
-            //If one child is a node and the other is a snarl, and the node is the boundary of the snarl
-            //pointing into the snarl, then the distance is 0
-            return 0;
-        } else if (!is_node(child1) && !is_node(child2) && rank_in_chain1 == rank_in_chain2 &&
-                go_left1 != go_left2) {
-                //If the snarls are adjacent (and not the same snarl)
-            return node_length2;//return the node length
-        }
-
-        return sum(chain_record.get_distance(rank_in_chain1, go_left1,
-                                              node_length1, prefix_sum1,
-                                              forward_loop1, reverse_loop1,
-                                              component1, component1, 
-                                              rank_in_chain2, go_left2,
-                                              node_length2, prefix_sum2,
-                                              forward_loop2, reverse_loop2,
-                                              component2, component2),
-                    node_lengths_to_add);
+        // Get the maximum distance through the parent chain
+        return distance_in_chain(parent, child1, child_ends_at_start1, child2, child_ends_at_start2, graph, distance_limit, true);
 
     } else {
         //If the parent isn't a chain, then just return the minimum
