@@ -294,6 +294,9 @@ protected:
      * If the parent is a chain, then the new distances include the boundary nodes of the chain.
      * If it is a snarl, it does not.
      *
+     * Adds an entry to the appropriate branch of the traceback, if doing min
+     * distance with traceback.
+     *
      * @param is_max If true, do maximum distance. Otherwise, do minimum distance.
      *
      * @param distance_traceback Traceback to fill in for mimimum distance path

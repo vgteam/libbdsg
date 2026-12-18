@@ -1993,7 +1993,7 @@ size_t SnarlDistanceIndex::extreme_distance(const handlegraph::nid_t id1, const 
 
 #ifdef debug_distances
         cerr << endl;
-        cerr << "Find the " (is_max ? "maximum" : "minimum") << " distance between " << id1 << " " << (rev1 ? "rev" : "fwd") << "@" << offset1 << " and " << id2 << " " << (rev2 ? "rev" : "fwd") << "@" << offset2 << endl;
+        cerr << "Find the " << (is_max ? "maximum" : "minimum") << " distance between " << id1 << " " << (rev1 ? "rev" : "fwd") << "@" << offset1 << " and " << id2 << " " << (rev2 ? "rev" : "fwd") << "@" << offset2 << endl;
 #endif
 
     /*
@@ -2213,11 +2213,17 @@ size_t SnarlDistanceIndex::extreme_distance(const handlegraph::nid_t id1, const 
 #endif
         if (!is_root(common_ancestor)) {
             net_handle_t next_ancestor = start_end_traversal_of(get_parent(common_ancestor));
-            if (is_root(next_ancestor) &&
+            if (!(!is_max && distance_traceback) &&
+                is_root(next_ancestor) &&
                 (*this.*parent_distance_finder)(next_ancestor, flip(common_ancestor), flip(common_ancestor), graph, std::numeric_limits<size_t>::max()) == UNREACHABLE &&
                 (*this.*parent_distance_finder)(next_ancestor, flip(common_ancestor), common_ancestor, graph, std::numeric_limits<size_t>::max()) == UNREACHABLE &&
                 (*this.*parent_distance_finder)(next_ancestor, common_ancestor, flip(common_ancestor), graph, std::numeric_limits<size_t>::max()) == UNREACHABLE &&
                 (*this.*parent_distance_finder)(next_ancestor, common_ancestor, common_ancestor, graph, std::numeric_limits<size_t>::max()) == UNREACHABLE) {
+                // If we don't need traceback information, we can maybe skip
+                // the last top-level distance updates. TODO: Figure out how to
+                // create the last traceback entries without the last distance
+                // updates?
+                //
                 // The root is the only ancestor left, and there isn't a way to
                 // leave the current common ancestor and get back to it through
                 // the root.
@@ -2231,7 +2237,7 @@ size_t SnarlDistanceIndex::extreme_distance(const handlegraph::nid_t id1, const 
                 // simulated reads, for min distance).
                 break;
             }
-            //Update the distances to reach the ends of the common ancestor
+            // Update the distances to reach the ends of the common ancestor, and record traceback information.
             update_distances(net1, common_ancestor, distance_to_start1, distance_to_end1, true, is_max, graph, distance_traceback);
             update_distances(net2, common_ancestor, distance_to_start2, distance_to_end2, false, is_max, graph, distance_traceback);
 
@@ -2272,8 +2278,25 @@ size_t SnarlDistanceIndex::extreme_distance(const handlegraph::nid_t id1, const 
             for ( bool first_node : {true, false}) {
                 vector<tuple<net_handle_t, int32_t, int32_t>>& current_vector = first_node ? distance_traceback->first : distance_traceback->second;
                 //Cut back the traceback to the common ancestor where the children were connected
+
+#ifdef debug_distances
+                cerr << "At " << (first_node ? "first " : "second ") << "node, have " << current_vector.size() << " ancestors, need one for " << net_handle_as_string(std::get<0>(common_ancestor_connectivity)) << endl;
+#endif
+
+                if (current_vector.empty()) {
+                    throw std::runtime_error("Out of traceback!");
+                }
+
                 while (std::get<0>(current_vector.back()) != std::get<0>(common_ancestor_connectivity)) {
+#ifdef debug_distances
+                    cerr << "Last ancestor should be " << net_handle_as_string(std::get<0>(common_ancestor_connectivity)) << " but is " << net_handle_as_string(std::get<0>(current_vector.back())) << endl;
+#endif
+
                     current_vector.pop_back();
+
+                    if (current_vector.empty()) {
+                        throw std::runtime_error("Out of traceback!");
+                    }
                 } 
 #ifdef debug_distances
                 cerr << "At " << (first_node ? "first " : "second ") << "node, stripped back to " << current_vector.size() << " ancestors" << endl;
