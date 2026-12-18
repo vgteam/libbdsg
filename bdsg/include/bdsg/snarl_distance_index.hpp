@@ -296,9 +296,22 @@ protected:
      *
      * @param is_max If true, do maximum distance. Otherwise, do minimum distance.
      *
-     * @param distance_traceback Can only be set in minimum-distance mode.
+     * @param distance_traceback Traceback to fill in for mimimum distance path
+     *     finding. May be null. Can only be used in minimum-distance mode.
      */
     void update_distances(net_handle_t& net, net_handle_t& parent, size_t& dist_start, size_t& dist_end, bool first_node, bool is_max, const HandleGraph* graph, pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback) const;
+    
+    /**
+     * Helper function for computing either minimum or maximum distance.
+     *
+     * @param is_max If true, do maximum distance. Otherwise, do minimum distance.
+     *
+     * @param distance_traceback Traceback to fill in for mimimum distance path
+     *     finding. May be null. Can only be used in minimum-distance mode.
+     */
+    size_t extreme_distance(const handlegraph::nid_t id1, const bool rev1, const size_t offset1, const handlegraph::nid_t id2, 
+                            const bool rev2, const size_t offset2, bool unoriented_distance, bool is_max, const HandleGraph* graph, 
+                            pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback) const;
 
 public:
     ///Find the maximum distance between two children in the parent. 
