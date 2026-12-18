@@ -1817,6 +1817,147 @@ pair<net_handle_t, bool> SnarlDistanceIndex::lowest_common_ancestor(const net_ha
     return make_pair(canonical(parent2), is_connected);
 }
 
+void SnarlDistanceIndex::update_distances(net_handle_t& net, net_handle_t& parent, size_t& dist_start, size_t& dist_end, bool first_node, bool is_max, const HandleGraph* graph, pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback) const {
+    //TODO: This doesn't consider the lengths of the 
+    //boundary nodes. I (Xian) think chains might need to know the lengths of their boundary nodes,
+    //or it could find it from the snarl. Really, since the snarl is storing it anyway, I should
+    //probaby rearrange things so that either the snarl or the chain can access boundary node lengths
+    
+    // Pick the function to do distance in parent
+    size_t (SnarlDistanceIndex::*parent_distance_finder)(const net_handle_t&, const net_handle_t&, const net_handle_t&, const HandleGraph*, size_t) const = is_max ?
+        &SnarlDistanceIndex::max_distance_in_parent : &SnarlDistanceIndex::distance_in_parent;
+
+
+    if (is_trivial_chain(parent)) {
+        //Don't update distances for the trivial chain
+        return;
+    } else if (is_simple_snarl(parent)) {
+        //If it's a simple snarl just check if they should be reversed
+        if (is_reversed_in_parent (net)) {
+            size_t tmp = dist_start;
+            dist_start = dist_end;
+            dist_end = tmp;
+        } 
+
+        if (distance_traceback != nullptr && !is_max) {
+            //Add an entry for this node
+            tuple<net_handle_t, int32_t, int32_t>* current_traceback;
+            if (first_node) {
+                distance_traceback->first.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
+                current_traceback = &distance_traceback->first.back();
+            } else {
+                distance_traceback->second.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
+                current_traceback = &distance_traceback->second.back();
+            }
+
+
+            // If we're keeping track of the traceback, then remember the distance to the start/end of the parent.
+            // Make sure to only set traceback cells when the path actually was found.
+            if (is_reversed_in_parent(net)) {
+                if (dist_start != UNREACHABLE) {
+                    // Got to parent start from child's end
+                    std::get<1>(*current_traceback) = 0;
+                }
+                if (dist_end != UNREACHABLE) {
+                    // Got to parent start from child's start
+                    std::get<2>(*current_traceback) = std::numeric_limits<int32_t>::min();
+                }
+            } else {
+                if (dist_start != UNREACHABLE) {
+                    // Got to parent's start from child's start
+                    std::get<1>(*current_traceback) = std::numeric_limits<int32_t>::min();
+                }
+                if (dist_end != UNREACHABLE) {
+                    // Got to parent's end from child's end
+                    std::get<2>(*current_traceback) = 0;
+                }
+            }
+        }
+        return;
+    }
+
+
+    net_handle_t start_bound = get_bound(parent, false, true);
+    net_handle_t end_bound = get_bound(parent, true, true);
+
+    //The lengths of the start and end nodes of net
+    //This is only needed if net is a snarl, since the boundary nodes are not technically part of the snarl
+    size_t start_length = is_chain(parent) ? node_length(start_bound) : 0;
+    size_t end_length = is_chain(parent) ? node_length(end_bound) : 0;
+
+    // Get the distances from the bounds of the parent to the node we're looking at, added into dist_start and dist_end.
+    // Only bother doing the queries when the thing we're going to add to isn't already unreachable.
+    //
+    // We compute the totals we need, and then back-calculate the pieces we
+    // need for the traceback if doing the traceback.
+    #define LIBBDSG_LAZY_SUM2(fast, slow) ((fast) == UNREACHABLE ? UNREACHABLE : sum((fast), (slow)))
+    size_t start_start_sum = LIBBDSG_LAZY_SUM2(dist_start, start_bound == net ? 0 :
+        sum(start_length, (*this.*parent_distance_finder)(parent, start_bound, flip(net), graph, std::numeric_limits<size_t>::max())));
+
+    size_t start_end_sum = LIBBDSG_LAZY_SUM2(dist_end, start_bound == net ? 0 :
+        sum(start_length, (*this.*parent_distance_finder)(parent, start_bound, net, graph, std::numeric_limits<size_t>::max())));
+    
+    size_t end_start_sum = LIBBDSG_LAZY_SUM2(dist_start, end_bound == net ? 0 :
+        sum(end_length, (*this.*parent_distance_finder)(parent, end_bound, flip(net), graph, std::numeric_limits<size_t>::max())));
+    
+    size_t end_end_sum = LIBBDSG_LAZY_SUM2(dist_end, end_bound == flip(net) ? 0 :
+        sum(end_length, (*this.*parent_distance_finder)(parent, end_bound, net, graph, std::numeric_limits<size_t>::max())));
+    #undef LIBBDSG_LAZY_SUM2
+
+    if (distance_traceback != nullptr && !is_max) {
+        //Add an entry for this node
+        tuple<net_handle_t, int32_t, int32_t>* current_traceback;
+        if (first_node) {
+            distance_traceback->first.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
+            current_traceback = &distance_traceback->first.back();
+        } else {
+            distance_traceback->second.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
+            current_traceback = &distance_traceback->second.back();
+        }
+
+
+        //If we're keeping track of the traceback, then remember the distance to the start/end of the parent
+
+        if (start_start_sum != UNREACHABLE &&
+            start_start_sum < start_end_sum ) {
+            //If the distance to the start of the parent comes form the start of the node
+            size_t distance_start_start = start_start_sum - dist_start;
+            std::get<1>(*current_traceback) = distance_start_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_start_start; 
+        } else if (start_end_sum != UNREACHABLE) {
+            //If the distance to the start of the parent comes from the end of the node
+            size_t distance_start_end = start_end_sum - dist_start;
+            std::get<1>(*current_traceback) = distance_start_end; 
+            
+        }
+
+        if (end_start_sum != UNREACHABLE &&
+            end_start_sum < end_end_sum) {
+            //If the distance to the end of the parent comes from the distance to the start of the node
+            size_t distance_end_start = end_start_sum - dist_start;
+            std::get<2>(*current_traceback) = distance_end_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_end_start;
+        } else if (end_end_sum != UNREACHABLE) {
+            //If the distance to the end of the parent comes from the distance to the end of the node
+            size_t distance_end_end = end_end_sum - dist_end;
+            std::get<2>(*current_traceback) = distance_end_end;
+        }
+    }
+
+    // Update the distances.
+    // Don't fiddle with function pointers here and just branch, in hopes of inlining.
+    if (is_max) {
+        dist_start = maximum(start_start_sum, start_end_sum);
+        dist_end = maximum(end_start_sum, end_end_sum);
+    } else {
+        dist_start = std::min(start_start_sum, start_end_sum);
+        dist_end = std::min(end_start_sum, end_end_sum);
+    }
+#ifdef debug_distances
+    cerr << "        ...new distances to start and end: " << dist_start << " " << dist_end << endl;
+#endif
+    return;
+}
+
+
 size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const bool rev1, const size_t offset1, 
                                             const handlegraph::nid_t id2, const bool rev2, const size_t offset2, 
                                             bool unoriented_distance, const HandleGraph* graph, 
@@ -1838,139 +1979,6 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         cerr << endl;
         cerr << "Find the minimum distance between " << id1 << " " << (rev1 ? "rev" : "fwd") << "@" << offset1 << " and " << id2 << " " << (rev2 ? "rev" : "fwd") << "@" << offset2 << endl;
 #endif
-
-
-    /*Helper function to walk up the snarl tree
-     * Given a net handle, its parent,  and the distances to the start and end of the handle, 
-     * update the distances to reach the ends of the parent and update the handle and its parent
-     * If the parent is a chain, then the new distances include the boundary nodes of the chain.
-     * If it is a snarl, it does not*/
-    auto update_distances = [&](net_handle_t& net, net_handle_t& parent, size_t& dist_start, size_t& dist_end, bool first_node) {
-#ifdef debug_distances
-        cerr << "     Updating distance from node " << net_handle_as_string(net) << " at parent " << net_handle_as_string(parent) << endl;
-#endif
-
-        if (is_trivial_chain(parent)) {
-            //Don't update distances for the trivial chain
-            return;
-        } else if (is_simple_snarl(parent)) {
-            //If it's a simple snarl just check if they should be reversed
-            if (is_reversed_in_parent (net)) {
-                size_t tmp = dist_start;
-                dist_start = dist_end;
-                dist_end = tmp;
-            } 
-
-            if (distance_traceback != nullptr) {
-                //Add an entry for this node
-                tuple<net_handle_t, int32_t, int32_t>* current_traceback;
-                if (first_node) {
-                    distance_traceback->first.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
-                    current_traceback = &distance_traceback->first.back();
-                } else {
-                    distance_traceback->second.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
-                    current_traceback = &distance_traceback->second.back();
-                }
-
-
-                // If we're keeping track of the traceback, then remember the distance to the start/end of the parent.
-                // Make sure to only set traceback cells when the path actually was found.
-                if (is_reversed_in_parent(net)) {
-                    if (dist_start != UNREACHABLE) {
-                        // Got to parent start from child's end
-                        std::get<1>(*current_traceback) = 0;
-                    }
-                    if (dist_end != UNREACHABLE) {
-                        // Got to parent start from child's start
-                        std::get<2>(*current_traceback) = std::numeric_limits<int32_t>::min();
-                    }
-                } else {
-                    if (dist_start != UNREACHABLE) {
-                        // Got to parent's start from child's start
-                        std::get<1>(*current_traceback) = std::numeric_limits<int32_t>::min();
-                    }
-                    if (dist_end != UNREACHABLE) {
-                        // Got to parent's end from child's end
-                        std::get<2>(*current_traceback) = 0;
-                    }
-                }
-            }
-            return;
-        }
-
-
-        net_handle_t start_bound = get_bound(parent, false, true);
-        net_handle_t end_bound = get_bound(parent, true, true);
-
-        //The lengths of the start and end nodes of net
-        //This is only needed if net is a snarl, since the boundary nodes are not technically part of the snarl
-        size_t start_length = is_chain(parent) ? node_length(start_bound) : 0;
-        size_t end_length = is_chain(parent) ? node_length(end_bound) : 0;
-
-        // Get the distances from the bounds of the parent to the node we're looking at, added into dist_start and dist_end.
-        // Only bother doing the queries when the thing we're going to add to isn't already unreachable.
-        //
-        // We compute the totals we need, and then back-calculate the pieces we
-        // need for the traceback if doing the traceback.
-        #define LIBBDSG_LAZY_SUM2(fast, slow) ((fast) == UNREACHABLE ? UNREACHABLE : sum((fast), (slow)))
-        size_t start_start_sum = LIBBDSG_LAZY_SUM2(dist_start, start_bound == net ? 0 :
-            sum(start_length, distance_in_parent(parent, start_bound, flip(net), graph)));
-
-        size_t start_end_sum = LIBBDSG_LAZY_SUM2(dist_end, start_bound == net ? 0 :
-            sum(start_length, distance_in_parent(parent, start_bound, net, graph)));
-        
-        size_t end_start_sum = LIBBDSG_LAZY_SUM2(dist_start, end_bound == net ? 0 :
-            sum(end_length, distance_in_parent(parent, end_bound, flip(net), graph)));
-        
-        size_t end_end_sum = LIBBDSG_LAZY_SUM2(dist_end, end_bound == flip(net) ? 0 :
-            sum(end_length, distance_in_parent(parent, end_bound, net, graph)));
-        #undef LIBBDSG_LAZY_SUM2
-
-        if (distance_traceback != nullptr) {
-            //Add an entry for this node
-            tuple<net_handle_t, int32_t, int32_t>* current_traceback;
-            if (first_node) {
-                distance_traceback->first.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
-                current_traceback = &distance_traceback->first.back();
-            } else {
-                distance_traceback->second.emplace_back(parent, std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max());
-                current_traceback = &distance_traceback->second.back();
-            }
-
-
-            //If we're keeping track of the traceback, then remember the distance to the start/end of the parent
-
-            if (start_start_sum != UNREACHABLE &&
-                start_start_sum < start_end_sum ) {
-                //If the distance to the start of the parent comes form the start of the node
-                size_t distance_start_start = start_start_sum - dist_start;
-                std::get<1>(*current_traceback) = distance_start_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_start_start; 
-            } else if (start_end_sum != UNREACHABLE) {
-                //If the distance to the start of the parent comes from the end of the node
-                size_t distance_start_end = start_end_sum - dist_start;
-                std::get<1>(*current_traceback) = distance_start_end; 
-                
-            }
-
-            if (end_start_sum != UNREACHABLE &&
-                end_start_sum < end_end_sum) {
-                //If the distance to the end of the parent comes from the distance to the start of the node
-                size_t distance_end_start = end_start_sum - dist_start;
-                std::get<2>(*current_traceback) = distance_end_start == 0 ? std::numeric_limits<int32_t>::min() : -distance_end_start;
-            } else if (end_end_sum != UNREACHABLE) {
-                //If the distance to the end of the parent comes from the distance to the end of the node
-                size_t distance_end_end = end_end_sum - dist_end;
-                std::get<2>(*current_traceback) = distance_end_end;
-            }
-        }
-
-        dist_start = std::min(start_start_sum, start_end_sum);
-        dist_end = std::min(end_start_sum, end_end_sum);
-#ifdef debug_distances
-        cerr << "        ...new distances to start and end: " << dist_start << " " << dist_end << endl;
-#endif
-        return;
-    };
 
     /*
      * Get net handles for the two nodes and the distances from each position to the ends of the handles
@@ -2074,7 +2082,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         }
         while (start_end_traversal_of(get_parent(net1)) != common_ancestor && !is_root(get_parent(net1))) {
             net_handle_t parent = start_end_traversal_of(get_parent(net1));
-            update_distances(net1, parent, distance_to_start1, distance_to_end1, true);
+            update_distances(net1, parent, distance_to_start1, distance_to_end1, true, false, graph, distance_traceback);
             net1 = parent;
         }
 #ifdef debug_distances
@@ -2085,7 +2093,7 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
         //And the same for position 2
         while (start_end_traversal_of(get_parent(net2)) != start_end_traversal_of(common_ancestor) && !is_root(get_parent(net2))) {
             net_handle_t parent = start_end_traversal_of(get_parent(net2));
-            update_distances(net2, parent, distance_to_start2, distance_to_end2, false);
+            update_distances(net2, parent, distance_to_start2, distance_to_end2, false, false, graph, distance_traceback);
             net2 = parent;
         }
 #ifdef debug_distances
@@ -2192,8 +2200,8 @@ size_t SnarlDistanceIndex::minimum_distance(const handlegraph::nid_t id1, const 
                 break;
             }
             //Update the distances to reach the ends of the common ancestor
-            update_distances(net1, common_ancestor, distance_to_start1, distance_to_end1, true);
-            update_distances(net2, common_ancestor, distance_to_start2, distance_to_end2, false);
+            update_distances(net1, common_ancestor, distance_to_start1, distance_to_end1, true, false, graph, distance_traceback);
+            update_distances(net2, common_ancestor, distance_to_start2, distance_to_end2, false, false, graph, distance_traceback);
 
             //Update which net handles we're looking at
             net1 = common_ancestor;
@@ -2327,67 +2335,6 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
         cerr << "Find the maximum distance between " << id1 << " " <<rev1 <<" " << offset1 << " and " << id2 << " " << rev2 << " " << offset2 << endl;
 #endif
 
-
-    /*Helper function to walk up the snarl tree
-     * Given a net handle, its parent,  and the distances to the start and end of the handle, 
-     * update the distances to reach the ends of the parent and update the handle and its parent
-     * If the parent is a chain, then the new distances include the boundary nodes of the chain.
-     * If it is a snarl, it does not*/
-    //TODO: This should really be an actual function and it doesn't consider the lengths of the 
-    //boundary nodes. I think chains might need to know the lengths of their boundary nodes,
-    //or it could find it from the snarl. Really, since the snarl is storing it anyway, I should
-    //probaby rearrange things so that either the snarl or the chain can access boundary node lengths
-    auto update_distances = [&](net_handle_t& net, net_handle_t& parent, size_t& dist_start, size_t& dist_end, bool first_node) {
-#ifdef debug_distances
-        cerr << "     Updating distance from node " << net_handle_as_string(net) << " at parent " << net_handle_as_string(parent) << endl;
-#endif
-
-        if (is_trivial_chain(parent)) {
-            //Don't update distances for the trivial chain
-            return;
-        } else if (is_simple_snarl(parent)) {
-            //If it's a simple snarl just check if they should be reversed
-            if (is_reversed_in_parent (net)) {
-                size_t tmp = dist_start;
-                dist_start = dist_end;
-                dist_end = tmp;
-            } 
-
-            return;
-        }
-
-
-        net_handle_t start_bound = get_bound(parent, false, true);
-        net_handle_t end_bound = get_bound(parent, true, true);
-
-        //The lengths of the start and end nodes of net
-        //This is only needed if net is a snarl, since the boundary nodes are not technically part of the snarl
-        size_t start_length = is_chain(parent) ? node_length(start_bound) : 0;
-        size_t end_length = is_chain(parent) ? node_length(end_bound) : 0;
-
-        //Get the distances from the bounds of the parent to the node we're looking at
-        size_t distance_start_start = start_bound == net ? 0 
-                : sum(start_length, max_distance_in_parent(parent, start_bound, flip(net), graph));
-        size_t distance_start_end = start_bound == flip(net) ? 0 
-                : sum(start_length, max_distance_in_parent(parent, start_bound, net, graph));
-        size_t distance_end_start = end_bound == net ? 0 
-                : sum(end_length, max_distance_in_parent(parent, end_bound, flip(net), graph));
-        size_t distance_end_end = end_bound == flip(net) ? 0 
-                : sum(end_length, max_distance_in_parent(parent, end_bound, net, graph));
-
-        size_t distance_start = dist_start;
-        size_t distance_end = dist_end; 
-
-        dist_start = maximum( sum(distance_start_start, distance_start), 
-                              sum(distance_start_end , distance_end));
-        dist_end = maximum(sum(distance_end_start , distance_start), 
-                           sum(distance_end_end , distance_end));
-#ifdef debug_distances
-        cerr << "        ...new distances to start and end: " << dist_start << " " << dist_end << endl;
-#endif
-        return;
-    };
-
     /*
      * Get net handles for the two nodes and the distances from each position to the ends of the handles
      * TODO: net2 is pointing in the opposite direction of the position. The final 
@@ -2470,7 +2417,7 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
 #endif   
         while (start_end_traversal_of(get_parent(net1)) != common_ancestor && !is_root(get_parent(net1))) {
             net_handle_t parent = start_end_traversal_of(get_parent(net1));
-            update_distances(net1, parent, distance_to_start1, distance_to_end1, true);
+            update_distances(net1, parent, distance_to_start1, distance_to_end1, true, true, graph, nullptr);
             net1 = parent;
         }
 #ifdef debug_distances
@@ -2481,7 +2428,7 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
         //And the same for position 2
         while (start_end_traversal_of(get_parent(net2)) != start_end_traversal_of(common_ancestor) && !is_root(get_parent(net2))) {
             net_handle_t parent = start_end_traversal_of(get_parent(net2));
-            update_distances(net2, parent, distance_to_start2, distance_to_end2, false);
+            update_distances(net2, parent, distance_to_start2, distance_to_end2, false, true, graph, nullptr);
             net2 = parent;
         }
 #ifdef debug_distances
@@ -2534,8 +2481,8 @@ size_t SnarlDistanceIndex::maximum_distance(const handlegraph::nid_t id1, const 
 #endif
         if (!is_root(common_ancestor)) {
             //Update the distances to reach the ends of the common ancestor
-            update_distances(net1, common_ancestor, distance_to_start1, distance_to_end1, true);
-            update_distances(net2, common_ancestor, distance_to_start2, distance_to_end2, false);
+            update_distances(net1, common_ancestor, distance_to_start1, distance_to_end1, true, true, graph, nullptr);
+            update_distances(net2, common_ancestor, distance_to_start2, distance_to_end2, false, true, graph, nullptr);
 
             //Update which net handles we're looking at
             net1 = common_ancestor;

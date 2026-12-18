@@ -286,6 +286,19 @@ protected:
     size_t distance_in_chain(const net_handle_t& parent, const net_handle_t& child1, bool child_ends_at_start1,
             const net_handle_t& child2, bool child_ends_at_start2, const HandleGraph* graph=nullptr,
             size_t distance_limit = std::numeric_limits<size_t>::max(), bool max_distance = false) const;
+    
+    /* Helper function to walk up the snarl tree.
+     * 
+     * Given a net handle, its parent,  and the distances to the start and end of the handle, 
+     * update the distances to reach the ends of the parent and update the handle and its parent.
+     * If the parent is a chain, then the new distances include the boundary nodes of the chain.
+     * If it is a snarl, it does not.
+     *
+     * @param is_max If true, do maximum distance. Otherwise, do minimum distance.
+     *
+     * @param distance_traceback Can only be set in minimum-distance mode.
+     */
+    void update_distances(net_handle_t& net, net_handle_t& parent, size_t& dist_start, size_t& dist_end, bool first_node, bool is_max, const HandleGraph* graph, pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback) const;
 
 public:
     ///Find the maximum distance between two children in the parent. 
