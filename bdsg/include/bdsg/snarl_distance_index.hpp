@@ -236,23 +236,24 @@ public:
 public:
 
 
-    ///Get the minimum distance between two positions in the graph.
-    ///If unoriented_distance is true, then ignore the orientations of the positions.
-    ///Otherwise, distance is calculated from the first position going forward to the second position going forward.
-    ///The distance includes one of the positions; the distance from one position to itself is 0.
-    ///Returns std::numeric_limits<size_t>::max() if there is no path between the two positions.
+    /// Get the minimum distance between two positions in the graph.
+    /// If unoriented_distance is true, then ignore the orientations of the positions.
+    /// Otherwise, distance is calculated from the first position going forward to the second position going forward.
+    /// The distance includes one of the positions; the distance from one position to itself is 0.
+    /// Returns std::numeric_limits<size_t>::max() if there is no path between the two positions.
     ///
-    ///distance_traceback is helping to find actual distance path. For each of the nodes, keep a vector of the ancestors of the node
-    ///and the distance and direction (as + or - values of the distance) taken in the minimum distance path to get to the start and end of the parent.
+    /// distance_traceback will be populated with hints to find the actual minimum-distance path. For each of the nodes, it keeps a vector of the ancestors of the node
+    /// and the distance and direction (as + or - values of the distance) taken in the minimum distance path to get to the start and end of the parent.
     ///
-    ///For example, if the first node is traversed forward and only reaches the end node of its parent chain, then the values stored will be <inf, +distance>.
-    ///If it were traversed backwards to reach the start node and couldn't reach the end node, then the values stored would be <-distance, inf>.
-    ///The distance value is the distance to the end of the node to the and of the chain/snarl, and distances stored are distances within the net_handle associated with it.
-    ///So the first value in the vector will always be node itself and the offset in the node, and the second value will be the parent chain and the distance from the.
-    ///ends of the node to the ends of the parent ( or the distance between nodes in the chain).
-    ///The last value of the two nodes should match (in the absolute value at least). It will be the common ancestor node and the distances will be the distance to the 
-    ///start/end of the other node with the same meaning for the sign of the distance.
-    ///The hints will go up to the lowest common ancestor needed for finding the shortest distance, which may or may not be the LCA or the root.
+    /// For example, if the first node is traversed forward and only reaches the end node of its parent chain, then the values stored will be <inf, +distance>.
+    /// If it were traversed backwards to reach the start node and couldn't reach the end node, then the values stored would be <-distance, inf>.
+    /// The distance value is the distance to the end of the node to the and of the chain/snarl, and distances stored are distances within the net_handle associated with it.
+    /// So the first value in the vector will always be node itself and the offset in the node, and the second value will be the parent chain and the distance from the.
+    /// ends of the node to the ends of the parent ( or the distance between nodes in the chain).
+    /// The last value of the two nodes should match (in the absolute value at least). It will be the common ancestor node and the distances will be the distance to the 
+    /// start/end of the other node with the same meaning for the sign of the distance.
+    ///
+    /// The hints produced in the traceback will go up to the lowest common ancestor needed for finding the shortest distance, which may or may not be the LCA or the root.
     size_t minimum_distance(const handlegraph::nid_t id1, const bool rev1, const size_t offset1, const handlegraph::nid_t id2, 
                             const bool rev2, const size_t offset2, bool unoriented_distance = false, const HandleGraph* graph=nullptr, 
                             pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback=nullptr) const ;
@@ -279,7 +280,40 @@ public:
     size_t distance_in_snarl(const net_handle_t& parent, const size_t& rank1, const bool& right_side1, 
             const size_t& rank2, const bool& right_side2, const HandleGraph* graph=nullptr, 
             size_t distance_limit = std::numeric_limits<size_t>::max()) const;
+    
+protected:
+    /// Helper to compute minimum or maximum distance in a chain.
+    size_t distance_in_chain(const net_handle_t& parent, const net_handle_t& child1, bool child_ends_at_start1,
+            const net_handle_t& child2, bool child_ends_at_start2, const HandleGraph* graph=nullptr,
+            size_t distance_limit = std::numeric_limits<size_t>::max(), bool max_distance = false) const;
+    
+    /* Helper function to walk up the snarl tree.
+     * 
+     * Given a net handle, its parent,  and the distances to the start and end of the handle, 
+     * update the distances to reach the ends of the parent and update the handle and its parent.
+     * If the parent is a chain, then the new distances include the boundary nodes of the chain.
+     * If it is a snarl, it does not.
+     *
+     * @param is_max If true, do maximum distance. Otherwise, do minimum distance.
+     *
+     * @param distance_traceback Traceback to fill in for mimimum distance path
+     *     finding. May be null. Can only be used in minimum-distance mode.
+     */
+    void update_distances(net_handle_t& net, net_handle_t& parent, size_t& dist_start, size_t& dist_end, bool first_node, bool is_max, const HandleGraph* graph, pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback) const;
+    
+    /**
+     * Helper function for computing either minimum or maximum distance.
+     *
+     * @param is_max If true, do maximum distance. Otherwise, do minimum distance.
+     *
+     * @param distance_traceback Traceback to fill in for mimimum distance path
+     *     finding. May be null. Can only be used in minimum-distance mode.
+     */
+    size_t extreme_distance(const handlegraph::nid_t id1, const bool rev1, const size_t offset1, const handlegraph::nid_t id2, 
+                            const bool rev2, const size_t offset2, bool unoriented_distance, bool is_max, const HandleGraph* graph, 
+                            pair<vector<tuple<net_handle_t, int32_t, int32_t>>, vector<tuple<net_handle_t, int32_t, int32_t>>>* distance_traceback) const;
 
+public:
     ///Find the maximum distance between two children in the parent. 
     ///This is the same as distance_in_parent for everything except children of chains
     size_t max_distance_in_parent(const net_handle_t& parent, const net_handle_t& child1, const net_handle_t& child2, const HandleGraph* graph=nullptr, size_t distance_limit = std::numeric_limits<size_t>::max()) const;
@@ -560,6 +594,11 @@ public:
     bool has_distances() const;
 
 protected:
+
+    /// Shorter name for our unreachable sentinel value.
+    // TODO: Make this public and have users check against this instead?
+    static constexpr size_t UNREACHABLE = std::numeric_limits<size_t>::max();
+
     ///Internal implementation for for_each_child.
     ///
     ///A looping chain lists its boundary node once, as its first child, whichever way the chain is
