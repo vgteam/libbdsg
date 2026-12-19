@@ -533,8 +533,9 @@ private:
     /// Check if have orphaned enough records in the graph's various linked lists to
     /// warrant reallocating and defragmenting them. If so, do it. Optionally, defragment
     /// even if we have not deleted many things. If drop_paths is given, the membership
-    /// records are always reallocated, leaving out those of the paths it marks true
-    /// (destroy_paths uses this; the head of each node's list must not be one of them).
+    /// records are always reallocated, leaving out those of the paths it marks true.
+    /// A node's head pointer is only updated if some of its records are kept, so the
+    /// caller must first unlink those at the head of each node's list (destroy_paths does).
     void defragment(bool force = false, const std::vector<bool>* drop_paths = nullptr);
     
     /// Mark a path deleted and clear its steps, for destroy_paths, which has removed
@@ -2302,39 +2303,59 @@ void BasePackedGraph<Backend>::defragment(bool force, const std::vector<bool>* d
         new_path_membership_offset_iv.reserve(num_membership_records * MEMBERSHIP_OFFSET_RECORD_SIZE);
         new_path_membership_next_iv.reserve(num_membership_records * MEMBERSHIP_NEXT_RECORD_SIZE);
         
-        for (size_t i = 0; i < nid_to_graph_iv.size(); i++) {
-            size_t raw_g_iv_idx = nid_to_graph_iv.get(i);
-            if (raw_g_iv_idx) {
-                // this node still exists
-                size_t g_iv_idx = (raw_g_iv_idx - 1) * GRAPH_RECORD_SIZE;
-                
-                uint64_t member_idx = path_membership_node_iv.get(graph_index_to_node_member_index(g_iv_idx));
-                if (member_idx) {
-                    // make a new membership record
-                    new_path_membership_id_iv.push_back(get_membership_path(member_idx));
-                    new_path_membership_offset_iv.push_back(get_membership_step(member_idx));
-                    new_path_membership_next_iv.push_back(0);
-                    
-                    // point the membership vector here
-                    path_membership_node_iv.set(graph_index_to_node_member_index(g_iv_idx),
-                                                new_path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE);
-                    
-                    member_idx = get_next_membership(member_idx);
-                    while (member_idx) {
-                        if (drop_paths && (*drop_paths)[get_membership_path(member_idx)]) {
-                            // this record belongs to a path being destroyed, leave it out
-                            member_idx = get_next_membership(member_idx);
-                            continue;
+        // Following a node's list is a chain of cache misses, one record after the other, so
+        // we follow the lists of several nodes at once, taking a record from each in turn to
+        // let their misses overlap, and then copy the records out node by node.
+        const size_t max_walks = 16;
+        std::vector<size_t> walk_node_member_idx(max_walks);
+        std::vector<uint64_t> walk_member_idx(max_walks);
+        std::vector<std::vector<std::pair<uint64_t, uint64_t>>> walk_records(max_walks);
+        for (size_t i = 0; i < nid_to_graph_iv.size(); ) {
+            // start on the next nodes that still exist
+            size_t num_walks = 0;
+            for (; i < nid_to_graph_iv.size() && num_walks < max_walks; i++) {
+                size_t raw_g_iv_idx = nid_to_graph_iv.get(i);
+                if (raw_g_iv_idx) {
+                    size_t g_iv_idx = (raw_g_iv_idx - 1) * GRAPH_RECORD_SIZE;
+                    walk_node_member_idx[num_walks] = graph_index_to_node_member_index(g_iv_idx);
+                    walk_member_idx[num_walks] = path_membership_node_iv.get(walk_node_member_idx[num_walks]);
+                    walk_records[num_walks].clear();
+                    ++num_walks;
+                }
+            }
+            
+            // collect the path and step of each record, leaving out the paths being destroyed
+            bool walking = true;
+            while (walking) {
+                walking = false;
+                for (size_t w = 0; w < num_walks; w++) {
+                    uint64_t member_idx = walk_member_idx[w];
+                    if (member_idx) {
+                        uint64_t path_idx = get_membership_path(member_idx);
+                        if (!drop_paths || !(*drop_paths)[path_idx]) {
+                            walk_records[w].emplace_back(path_idx, get_membership_step(member_idx));
                         }
-                        // make a new membership record
-                        new_path_membership_id_iv.push_back(get_membership_path(member_idx));
-                        new_path_membership_offset_iv.push_back(get_membership_step(member_idx));
-                        new_path_membership_next_iv.push_back(0);
+                        walk_member_idx[w] = get_next_membership(member_idx);
+                        walking = true;
+                    }
+                }
+            }
+            
+            for (size_t w = 0; w < num_walks; w++) {
+                for (size_t j = 0; j < walk_records[w].size(); j++) {
+                    // make a new membership record
+                    new_path_membership_id_iv.push_back(walk_records[w][j].first);
+                    new_path_membership_offset_iv.push_back(walk_records[w][j].second);
+                    new_path_membership_next_iv.push_back(0);
+                    if (j == 0) {
+                        // point the membership vector here
+                        path_membership_node_iv.set(walk_node_member_idx[w],
+                                                    new_path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE);
+                    }
+                    else {
                         // point the previous link at this one
                         new_path_membership_next_iv.set(new_path_membership_next_iv.size() - 2 * MEMBERSHIP_NEXT_RECORD_SIZE,
                                                         new_path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE);
-                        
-                        member_idx = get_next_membership(member_idx);
                     }
                 }
             }
