@@ -2724,6 +2724,9 @@ void BasePackedGraph<Backend>::destroy_paths(const std::vector<path_handle_t>& p
             if (paths.size() > 1) {
                 nid_t node_id = get_id(decode_traversal(trav));
                 if (nodes_visited.find(node_id)) {
+                    // we're past the first step now too, or a circular path whose nodes
+                    // have all been visited would go around forever
+                    first_iter = false;
                     continue;
                 }
                 nodes_visited.insert(node_id);
