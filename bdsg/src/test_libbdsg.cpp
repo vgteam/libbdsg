@@ -2611,6 +2611,95 @@ void test_deletable_handle_graphs() {
     }
   }
 
+  // batch deletion of paths, small and large batches, with circular paths and nodes visited twice
+  {
+    vector<MutablePathDeletableHandleGraph *> implementations;
+
+    // Add implementations
+
+    PackedGraph pg;
+    implementations.push_back(&pg);
+
+    HashGraph hg;
+    implementations.push_back(&hg);
+
+    MappedPackedGraph mpg;
+    implementations.push_back(&mpg);
+
+    for (int imp = 0; imp < implementations.size(); ++imp) {
+
+      MutablePathDeletableHandleGraph &graph = *implementations[imp];
+
+      vector<handle_t> handles;
+      for (size_t i = 0; i < 4; ++i) {
+        handles.push_back(graph.create_handle("GATTACA"));
+      }
+
+      // every path goes forward over all the nodes and comes back in reverse, every fourth one in a circle
+      vector<path_handle_t> paths;
+      for (size_t i = 0; i < 40; ++i) {
+        paths.push_back(graph.create_path_handle(to_string(i), i % 4 == 0));
+        for (auto h : handles) {
+          graph.append_step(paths.back(), h);
+        }
+        for (auto it = handles.rbegin(); it != handles.rend(); ++it) {
+          graph.append_step(paths.back(), graph.flip(*it));
+        }
+      }
+
+      vector<path_handle_t> remaining = paths;
+      auto destroy = [&](vector<path_handle_t> batch) {
+        graph.destroy_paths(batch);
+        for (auto p : batch) {
+          remaining.erase(std::remove(remaining.begin(), remaining.end(), p), remaining.end());
+        }
+
+        vector<path_handle_t> seen;
+        graph.for_each_path_handle([&](const path_handle_t &p) {
+          seen.push_back(p);
+          vector<handle_t> steps;
+          for (auto h : graph.scan_path(p)) {
+            steps.push_back(h);
+          }
+          assert(steps.size() == 8);
+          for (size_t i = 0; i < 4; ++i) {
+            assert(steps[i] == handles[i]);
+            assert(steps[7 - i] == graph.flip(handles[i]));
+          }
+        });
+        std::sort(seen.begin(), seen.end());
+        vector<path_handle_t> expected = remaining;
+        std::sort(expected.begin(), expected.end());
+        assert(seen == expected);
+
+        // each remaining path is on each node twice, and nothing else is
+        vector<path_handle_t> expected_twice;
+        for (auto p : expected) {
+          expected_twice.push_back(p);
+          expected_twice.push_back(p);
+        }
+        for (auto h : handles) {
+          vector<path_handle_t> on_node;
+          graph.for_each_step_on_handle(h, [&](const step_handle_t &step) {
+            on_node.push_back(graph.get_path_handle_of_step(step));
+          });
+          std::sort(on_node.begin(), on_node.end());
+          assert(on_node == expected_twice);
+        }
+      };
+
+      // a small batch, with circular paths whose nodes the paths before them have all visited
+      destroy({paths[1], paths[0], paths[4]});
+      // most of the paths at once
+      destroy(vector<path_handle_t>(paths.begin() + 5, paths.end() - 3));
+      // one path
+      destroy({paths[2]});
+      // all that are left
+      destroy(remaining);
+      assert(graph.get_path_count() == 0);
+    }
+  }
+
   cerr << "DeletableHandleGraph tests successful!" << endl;
 }
 

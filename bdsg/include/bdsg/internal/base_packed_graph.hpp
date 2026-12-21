@@ -532,8 +532,15 @@ private:
     
     /// Check if have orphaned enough records in the graph's various linked lists to
     /// warrant reallocating and defragmenting them. If so, do it. Optionally, defragment
-    /// even if we have not deleted many things.
-    void defragment(bool force = false);
+    /// even if we have not deleted many things. If drop_paths is given, the membership
+    /// records are always reallocated, leaving out those of the paths it marks true.
+    /// A node's head pointer is only updated if some of its records are kept, so the
+    /// caller must first unlink those at the head of each node's list (destroy_paths does).
+    void defragment(bool force = false, const std::vector<bool>* drop_paths = nullptr);
+    
+    /// Mark a path deleted and clear its steps, for destroy_paths, which has removed
+    /// (or will have defragment() remove) the path's membership records.
+    void forget_path(const path_handle_t& path);
     
     /// Check if have orphaned enough records in the linked list of the path to warrant
     /// reallocating and defragmenting it. If so, do it. Optionally, defragment even if
@@ -2177,7 +2184,7 @@ void BasePackedGraph<Backend>::tighten() {
 }
 
 template<typename Backend>
-void BasePackedGraph<Backend>::defragment(bool force) {
+void BasePackedGraph<Backend>::defragment(bool force, const std::vector<bool>* drop_paths) {
     
     uint64_t num_nodes = graph_iv.size() / GRAPH_RECORD_SIZE - deleted_node_records;
     if (deleted_node_records > defrag_factor * (graph_iv.size() / GRAPH_RECORD_SIZE) || force) {
@@ -2284,7 +2291,7 @@ void BasePackedGraph<Backend>::defragment(bool force) {
         deleted_reversing_self_edge_records = 0;
     }
     
-    if (deleted_membership_records > defrag_factor * (path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE) || force) {
+    if (deleted_membership_records > defrag_factor * (path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE) || force || drop_paths) {
         
         uint64_t num_membership_records = path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE - deleted_membership_records;
         
@@ -2296,34 +2303,59 @@ void BasePackedGraph<Backend>::defragment(bool force) {
         new_path_membership_offset_iv.reserve(num_membership_records * MEMBERSHIP_OFFSET_RECORD_SIZE);
         new_path_membership_next_iv.reserve(num_membership_records * MEMBERSHIP_NEXT_RECORD_SIZE);
         
-        for (size_t i = 0; i < nid_to_graph_iv.size(); i++) {
-            size_t raw_g_iv_idx = nid_to_graph_iv.get(i);
-            if (raw_g_iv_idx) {
-                // this node still exists
-                size_t g_iv_idx = (raw_g_iv_idx - 1) * GRAPH_RECORD_SIZE;
-                
-                uint64_t member_idx = path_membership_node_iv.get(graph_index_to_node_member_index(g_iv_idx));
-                if (member_idx) {
+        // Following a node's list is a chain of cache misses, one record after the other, so
+        // we follow the lists of several nodes at once, taking a record from each in turn to
+        // let their misses overlap, and then copy the records out node by node.
+        const size_t max_walks = 16;
+        std::vector<size_t> walk_node_member_idx(max_walks);
+        std::vector<uint64_t> walk_member_idx(max_walks);
+        std::vector<std::vector<std::pair<uint64_t, uint64_t>>> walk_records(max_walks);
+        for (size_t i = 0; i < nid_to_graph_iv.size(); ) {
+            // start on the next nodes that still exist
+            size_t num_walks = 0;
+            for (; i < nid_to_graph_iv.size() && num_walks < max_walks; i++) {
+                size_t raw_g_iv_idx = nid_to_graph_iv.get(i);
+                if (raw_g_iv_idx) {
+                    size_t g_iv_idx = (raw_g_iv_idx - 1) * GRAPH_RECORD_SIZE;
+                    walk_node_member_idx[num_walks] = graph_index_to_node_member_index(g_iv_idx);
+                    walk_member_idx[num_walks] = path_membership_node_iv.get(walk_node_member_idx[num_walks]);
+                    walk_records[num_walks].clear();
+                    ++num_walks;
+                }
+            }
+            
+            // collect the path and step of each record, leaving out the paths being destroyed
+            bool walking = true;
+            while (walking) {
+                walking = false;
+                for (size_t w = 0; w < num_walks; w++) {
+                    uint64_t member_idx = walk_member_idx[w];
+                    if (member_idx) {
+                        uint64_t path_idx = get_membership_path(member_idx);
+                        if (!drop_paths || !(*drop_paths)[path_idx]) {
+                            walk_records[w].emplace_back(path_idx, get_membership_step(member_idx));
+                        }
+                        walk_member_idx[w] = get_next_membership(member_idx);
+                        walking = true;
+                    }
+                }
+            }
+            
+            for (size_t w = 0; w < num_walks; w++) {
+                for (size_t j = 0; j < walk_records[w].size(); j++) {
                     // make a new membership record
-                    new_path_membership_id_iv.push_back(get_membership_path(member_idx));
-                    new_path_membership_offset_iv.push_back(get_membership_step(member_idx));
+                    new_path_membership_id_iv.push_back(walk_records[w][j].first);
+                    new_path_membership_offset_iv.push_back(walk_records[w][j].second);
                     new_path_membership_next_iv.push_back(0);
-                    
-                    // point the membership vector here
-                    path_membership_node_iv.set(graph_index_to_node_member_index(g_iv_idx),
-                                                new_path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE);
-                    
-                    member_idx = get_next_membership(member_idx);
-                    while (member_idx) {
-                        // make a new membership record
-                        new_path_membership_id_iv.push_back(get_membership_path(member_idx));
-                        new_path_membership_offset_iv.push_back(get_membership_step(member_idx));
-                        new_path_membership_next_iv.push_back(0);
+                    if (j == 0) {
+                        // point the membership vector here
+                        path_membership_node_iv.set(walk_node_member_idx[w],
+                                                    new_path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE);
+                    }
+                    else {
                         // point the previous link at this one
                         new_path_membership_next_iv.set(new_path_membership_next_iv.size() - 2 * MEMBERSHIP_NEXT_RECORD_SIZE,
                                                         new_path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE);
-                        
-                        member_idx = get_next_membership(member_idx);
                     }
                 }
             }
@@ -2657,10 +2689,42 @@ void BasePackedGraph<Backend>::destroy_path(const path_handle_t& path) {
 template<typename Backend>
 void BasePackedGraph<Backend>::destroy_paths(const std::vector<path_handle_t>& paths) {
     
-    std::unordered_set<path_handle_t> paths_set(paths.begin(), paths.end());
-    path_handle_t first_path = as_path_handle(-1);
-    if (paths.size() == 1) {
-        first_path = paths.front();
+    // mark the paths, and count their membership records (one for each step)
+    std::vector<bool> destroying(this->paths.size(), false);
+    uint64_t num_records = 0;
+    for (const auto& path : paths) {
+        if (!destroying.at(as_integer(path))) {
+            destroying[as_integer(path)] = true;
+            num_records += get_step_count(path);
+        }
+    }
+    
+    if (deleted_membership_records + num_records > defrag_factor * (path_membership_next_iv.size() / MEMBERSHIP_NEXT_RECORD_SIZE)) {
+        // The defragment() at the end is going to reallocate the whole membership table
+        // anyway, as it usually does when many paths go at once. Rather than walk every
+        // step of the paths to find and unlink their records, unlink only the records at
+        // the head of each node's list, and have defragment() leave out the rest. This
+        // sets the same values in path_membership_node_iv as the walk below would, so the
+        // graph comes out the same, down to the bit width of each page.
+        for (size_t i = 0; i < nid_to_graph_iv.size(); i++) {
+            size_t raw_g_iv_idx = nid_to_graph_iv.get(i);
+            if (raw_g_iv_idx) {
+                size_t node_member_idx = graph_index_to_node_member_index((raw_g_iv_idx - 1) * GRAPH_RECORD_SIZE);
+                uint64_t here = path_membership_node_iv.get(node_member_idx);
+                while (here && destroying[get_membership_path(here)]) {
+                    here = get_next_membership(here);
+                    path_membership_node_iv.set(node_member_idx, here);
+                }
+            }
+        }
+        deleted_membership_records += num_records;
+        
+        for (const auto& path : paths) {
+            forget_path(path);
+        }
+        
+        defragment(false, &destroying);
+        return;
     }
     
     PackedSet<Backend> nodes_visited;
@@ -2681,6 +2745,9 @@ void BasePackedGraph<Backend>::destroy_paths(const std::vector<path_handle_t>& p
             if (paths.size() > 1) {
                 nid_t node_id = get_id(decode_traversal(trav));
                 if (nodes_visited.find(node_id)) {
+                    // we're past the first step now too, or a circular path whose nodes
+                    // have all been visited would go around forever
+                    first_iter = false;
                     continue;
                 }
                 nodes_visited.insert(node_id);
@@ -2692,8 +2759,7 @@ void BasePackedGraph<Backend>::destroy_paths(const std::vector<path_handle_t>& p
             size_t prev = 0;
             size_t here = path_membership_node_iv.get(node_member_idx);
             while (here) {
-                auto path_here = as_path_handle(get_membership_path(here));
-                if (paths.size() == 1 ? path_here == first_path : paths_set.count(path_here)) {
+                if (destroying[get_membership_path(here)]) {
                     // this is a membership record for a path that we're deleting
                     if (prev == 0) {
                         // this was the first record, set following one to be the head
@@ -2716,17 +2782,24 @@ void BasePackedGraph<Backend>::destroy_paths(const std::vector<path_handle_t>& p
             first_iter = false;
         }
         
-        path_id.erase(extract_encoded_path_name(as_integer(path)));
-        
-        path_is_deleted_iv.set(as_integer(path), true);
-        packed_path.steps_iv.clear();
-        packed_path.links_iv.clear();
-        path_head_iv.set(as_integer(path), 0);
-        path_tail_iv.set(as_integer(path), 0);
-        path_deleted_steps_iv.set(as_integer(path), 0);
+        forget_path(path);
     }
     
     defragment();
+}
+
+template<typename Backend>
+void BasePackedGraph<Backend>::forget_path(const path_handle_t& path) {
+    
+    path_id.erase(extract_encoded_path_name(as_integer(path)));
+    
+    PackedPath& packed_path = paths.at(as_integer(path));
+    path_is_deleted_iv.set(as_integer(path), true);
+    packed_path.steps_iv.clear();
+    packed_path.links_iv.clear();
+    path_head_iv.set(as_integer(path), 0);
+    path_tail_iv.set(as_integer(path), 0);
+    path_deleted_steps_iv.set(as_integer(path), 0);
 }
 
 template<typename Backend>
