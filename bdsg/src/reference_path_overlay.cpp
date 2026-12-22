@@ -218,9 +218,33 @@ ReferencePathOverlay::ReferencePathOverlay(const PathHandleGraph* graph,
         next_step_idx[i].store(steps_begin[i]);
     }
 
-    // locks for the underlying integers in the step vectors
-    std::vector<std::mutex> step_1_locks(step_1.capacity() / 64);
-    std::vector<std::mutex> step_2_locks(step_2.capacity() / 64);
+    // Locks for the 64-bit integers that hold the bit-packed step vectors.  Neighboring entries can
+    // share an integer, so a write locks the integers its entry spans.  Integer i uses lock
+    // i % num_step_locks, so the locks take fixed memory however long the vectors are.
+    static const size_t num_step_locks = 1 << 16;
+    std::vector<std::mutex> step_1_locks(num_step_locks);
+    std::vector<std::mutex> step_2_locks(num_step_locks);
+    // Lock the one or two integers that entry idx spans in a step vector of the given bit width.
+    // Take the locks in ascending order, so two threads cannot deadlock.  Return the two lock
+    // indexes, equal if the entry lies in one integer.
+    auto lock_entry = [](std::vector<std::mutex>& locks, size_t width, size_t idx) {
+        size_t lock_1 = (width * idx / 64) % locks.size();
+        size_t lock_2 = ((width * (idx + 1) - 1) / 64) % locks.size();
+        if (lock_2 < lock_1) {
+            std::swap(lock_1, lock_2);
+        }
+        locks[lock_1].lock();
+        if (lock_2 != lock_1) {
+            locks[lock_2].lock();
+        }
+        return std::make_pair(lock_1, lock_2);
+    };
+    auto unlock_entry = [](std::vector<std::mutex>& locks, const std::pair<size_t, size_t>& taken) {
+        locks[taken.first].unlock();
+        if (taken.second != taken.first) {
+            locks[taken.second].unlock();
+        }
+    };
     
     static const size_t step_batch_size = 16384;
     const size_t num_batches = (steps_prefix_sum.back() + step_batch_size - 1) / step_batch_size;
@@ -281,29 +305,13 @@ ReferencePathOverlay::ReferencePathOverlay(const PathHandleGraph* graph,
                     auto idx = next_step_idx[node_id]++;
                     
                     uint64_t step_1_entry = handlegraph::as_integer(path_handles[path_idx]);
-                    size_t mut_idx_1 = step_1.width() * idx / 64;
-                    size_t mut_idx_2 = (step_1.width() * (idx + 1) - 1) / 64;
-                    step_1_locks[mut_idx_1].lock();
-                    if (mut_idx_2 != mut_idx_1) {
-                        step_1_locks[mut_idx_2].lock();
-                    }
+                    auto taken = lock_entry(step_1_locks, step_1.width(), idx);
                     step_1[idx] = step_1_entry;
-                    step_1_locks[mut_idx_1].unlock();
-                    if (mut_idx_2 != mut_idx_1) {
-                        step_1_locks[mut_idx_2].unlock();
-                    }
+                    unlock_entry(step_1_locks, taken);
                     
-                    mut_idx_1 = step_2.width() * idx / 64;
-                    mut_idx_2 = (step_2.width() * (idx + 1) - 1) / 64;
-                    step_2_locks[mut_idx_1].lock();
-                    if (mut_idx_2 != mut_idx_1) {
-                        step_2_locks[mut_idx_2].lock();
-                    }
+                    taken = lock_entry(step_2_locks, step_2.width(), idx);
                     step_2[idx] = step_idx;
-                    step_2_locks[mut_idx_1].unlock();
-                    if (mut_idx_2 != mut_idx_1) {
-                        step_2_locks[mut_idx_2].unlock();
-                    }
+                    unlock_entry(step_2_locks, taken);
                     
                     // advance to the next step
                     ++step_idx;
